@@ -167,6 +167,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
             )
         } else {
             setupStickyHeader(binding)
+            setupStatusPlate(binding)
             if (uiSettings.style == AppStyle.NEON || uiSettings.style == AppStyle.POP)
                 setupNeonTitle(binding)
         }
@@ -371,6 +372,36 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                     else -> R.string.lbl_greet_night
                 }
             )
+    }
+
+    private fun setupStatusPlate(binding: FragmentHomeBinding) {
+        val root = binding.root
+        val plate =
+            android.view.View(requireContext()).apply {
+                setBackgroundColor(MaterialColors.getColor(root, MR.attr.colorSurface))
+                outlineProvider = null
+                elevation = 16f * resources.displayMetrics.density
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams =
+                    androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            0,
+                        )
+                        .apply { gravity = android.view.Gravity.TOP }
+            }
+        root.addView(plate)
+        val fit = {
+            val top =
+                androidx.core.view.ViewCompat.getRootWindowInsets(root)
+                    ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                    ?.top ?: 0
+            if (plate.layoutParams.height != top) {
+                plate.layoutParams.height = top
+                plate.requestLayout()
+            }
+        }
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fit() }
+        root.post { fit() }
     }
 
     private fun setupStickyHeader(binding: FragmentHomeBinding) {

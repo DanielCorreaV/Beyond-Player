@@ -62,4 +62,9 @@
     <string name="lbl_yt_see_full_list">Ver lista completa</string>
     <string name="lbl_yt_continue_on">Reproducción continua: activada</string>
     <string name="lbl_yt_continue_off">Reproducción continua: desactivada</string>
+    <string name="lbl_lyrics">Letra</string>
+    <string name="lbl_lyrics_none">No se encontró la letra de esta canción</string>
+    <string name="lbl_lyrics_save">Guarda la canción en tu biblioteca para ver su letra</string>
+    <string name="lbl_lyrics_instrumental">Instrumental</string>
+    <string name="lbl_lyrics_source">Fuente: %s</string>
 </resources>

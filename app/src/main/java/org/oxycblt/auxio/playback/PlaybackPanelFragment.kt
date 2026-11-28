@@ -144,6 +144,13 @@ class PlaybackPanelFragment :
         binding.playbackToolbar.apply {
             setNavigationOnClickListener { playbackModel.openMain() }
             setOnMenuItemClickListener(this@PlaybackPanelFragment)
+            // The lyrics button, next to the equalizer and the sleep timer.
+            if (menu.findItem(R.id.action_lyrics) == null) {
+                menu.add(android.view.Menu.NONE, R.id.action_lyrics, 0, R.string.lbl_lyrics)
+                    .setIcon(R.drawable.ic_lyrics_24)
+                    .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            }
+            (this as? org.oxycblt.auxio.ui.AuxioToolbar)?.refreshMenu()
         }
 
         binding.playbackPager?.apply {
@@ -413,6 +420,11 @@ class PlaybackPanelFragment :
             // Auxio has its own equalizer, so no system equalizer app is needed.
             L.d("Opening equalizer")
             EqualizerDialog.show(requireContext(), equalizer, stabilizer, songFade)
+            return true
+        }
+
+        if (item.itemId == R.id.action_lyrics) {
+            org.oxycblt.auxio.playback.lyrics.LyricsSheet.show(requireActivity())
             return true
         }
 
