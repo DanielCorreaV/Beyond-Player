@@ -67,4 +67,8 @@
     <string name="lbl_lyrics_save">Guarda la canción en tu biblioteca para ver su letra</string>
     <string name="lbl_lyrics_instrumental">Instrumental</string>
     <string name="lbl_lyrics_source">Fuente: %s</string>
+    <string name="lbl_lyrics_delay">Retraso de la letra: %1$s s</string>
+    <string name="lbl_lyrics_sync">Sincronizar</string>
+    <string name="lbl_lyrics_settings">Ajustes de la letra</string>
+    <string name="lbl_lyrics_zoom">Agrandar la línea actual</string>
 </resources>
