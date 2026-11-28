@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<org.oxycblt.auxio.playback.ui.button.WidthFixMaterialButton xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/playback_prev_action"
+    style="@style/Widget.Material3Expressive.Button.IconButton.Outlined"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:contentDescription="@string/desc_skip_prev"
+    app:backgroundTint="?attr/colorSurfaceContainerLow"
+    app:icon="@drawable/ic_lyrics_prev_24"
+    app:iconTint="@color/sel_checkable_icon"
+    app:materialSizeOverlay="@style/SizeOverlay.Material3Expressive.Button.IconButton.Small"
+    app:strokeColor="@color/sel_checkable_outline" />

@@ -107,6 +107,14 @@ class PlaybackBarFragment : ViewBindingFragment<FragmentPlaybackBarBinding>() {
 
         // Set up actions
         binding.playbackPlayPause.setOnClickListener { playbackModel.togglePlaying() }
+        // "Previous", in front of pause and in the same button group.
+        if (binding.playbackControlsContainer.findViewById<android.view.View>(R.id.playback_prev_action) == null) {
+            val prev =
+                LayoutInflater.from(requireContext())
+                    .inflate(R.layout.view_bar_prev, binding.playbackControlsContainer, false)
+            prev.setOnClickListener { playbackModel.prev() }
+            binding.playbackControlsContainer.addView(prev, 0)
+        }
 
         // -- VIEWMODEL SETUP ---
         collectImmediately(playbackModel.song, ::updateSong)
