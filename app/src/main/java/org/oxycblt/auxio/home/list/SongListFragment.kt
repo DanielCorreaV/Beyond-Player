@@ -83,6 +83,39 @@ class SongListFragment :
         binding.homeNoMusicMsg.text = getString(R.string.lng_empty_songs)
 
         binding.homeNoMusicAction.setOnClickListener { homeModel.startChooseMusicLocations() }
+        // Second way to fill the library: link YouTube Music (the home screen jumps to the Account tab).
+        (binding.homeNoMusicAction.parent as? android.widget.LinearLayout)?.let { box ->
+            val link =
+                com.google.android.material.button.MaterialButton(
+                        requireContext(),
+                        null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                    )
+                    .apply {
+                        text = "Vincular YouTube Music"
+                        setOnClickListener {
+                            requireActivity()
+                                .supportFragmentManager
+                                .setFragmentResult(
+                                    org.oxycblt.auxio.home.OnboardingDialog.RESULT,
+                                    androidx.core.os.bundleOf("go" to "account"),
+                                )
+                        }
+                    }
+            val at = box.indexOfChild(binding.homeNoMusicAction) + 1
+            box.addView(
+                link,
+                at,
+                android.widget.LinearLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                        android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    )
+                    .apply {
+                        topMargin = (12 * resources.displayMetrics.density).toInt()
+                        gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    },
+            )
+        }
 
         collectImmediately(homeModel.songList, ::updateSongs)
         collectImmediately(homeModel.empty, musicModel.indexingState, ::updateNoMusicIndicator)

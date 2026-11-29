@@ -472,13 +472,112 @@ constructor(
             try {
                 val items = lines.mapIndexed { index, line ->
                     youTubeProgress.value = (index + 1) to lines.size
+                    importNotify(index + 1, lines.size)
                     importOneFromYouTube(line)
                 }
                 youTubeImportResult.put(YouTubeImportResult(items))
+                val done = items.filterIsInstance<YouTubeImportItem.Done>()
+                if (done.size == items.size) {
+                    importSummary = "${done.size} listas · ${done.sumOf { it.total }} canciones"
+                }
             } finally {
+                finishImportNote()
                 youTubeImportRunning = false
                 youTubeImporting.value = false
             }
+        }
+    }
+
+    /** Progress notification of an import; skipped quietly when notifications are not allowed. */
+    private var importSummary: String? = null
+
+    private fun importNotify(current: Int, total: Int) {
+        val nm = androidx.core.app.NotificationManagerCompat.from(appContext)
+        if (!nm.areNotificationsEnabled()) return
+        nm.createNotificationChannel(
+            androidx.core.app.NotificationChannelCompat.Builder(
+                    "yt_import",
+                    androidx.core.app.NotificationManagerCompat.IMPORTANCE_LOW,
+                )
+                .setName("Importación de listas")
+                .build()
+        )
+        val note =
+            androidx.core.app.NotificationCompat.Builder(appContext, "yt_import")
+                .setSmallIcon(org.oxycblt.auxio.R.drawable.ic_download_24)
+                .setContentTitle("Trayendo tus listas de YouTube Music")
+                .setContentText("$current de $total")
+                .setProgress(total, current, false)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .build()
+        try {
+            nm.notify(0xA0D1, note)
+        } catch (e: SecurityException) {}
+    }
+
+    private fun finishImportNote() {
+        val nm = androidx.core.app.NotificationManagerCompat.from(appContext)
+        val text = importSummary
+        importSummary = null
+        if (text == null) {
+            nm.cancel(0xA0D1)
+            return
+        }
+        if (!nm.areNotificationsEnabled()) return
+        val note =
+            androidx.core.app.NotificationCompat.Builder(appContext, "yt_import")
+                .setSmallIcon(org.oxycblt.auxio.R.drawable.ic_download_24)
+                .setContentTitle("Listas traídas")
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setTimeoutAfter(15_000)
+                .build()
+        try {
+            nm.notify(0xA0D1, note)
+        } catch (e: SecurityException) {}
+    }
+
+    /**
+     * Deletes the downloaded file of [song]. With [keepStreaming] the song stays in the library as a
+     * cloud song again; otherwise it is gone. [onDone] runs on the main thread with whether the file
+     * could be deleted.
+     */
+    fun deleteDownload(song: Song, keepStreaming: Boolean, onDone: (Boolean) -> Unit) {
+        val title = song.name.resolve(appContext)
+        val artist = song.artists.resolveNames(appContext)
+        val seconds = song.durationMs / 1000
+        val fileName = song.path.name
+        val uri = song.uri
+        viewModelScope.launch(Dispatchers.IO) {
+            val deleted =
+                try {
+                    if (android.provider.DocumentsContract.isDocumentUri(appContext, uri)) {
+                        android.provider.DocumentsContract.deleteDocument(
+                            appContext.contentResolver,
+                            uri,
+                        )
+                    } else {
+                        appContext.contentResolver.delete(uri, null, null) > 0
+                    }
+                } catch (e: Exception) {
+                    L.w("Could not delete the download: $e")
+                    false
+                }
+            if (deleted) {
+                val videoId =
+                    fileName?.let {
+                        org.oxycblt.auxio.music.youtube.YtDownloadIndex.videoIdOf(appContext, it)
+                    }
+                if (videoId != null) {
+                    org.oxycblt.auxio.music.youtube.YtDownloadIndex.forget(appContext, videoId)
+                    if (keepStreaming) {
+                        YtLibrary.add(YtTrack(videoId, title, artist, seconds, null))
+                    }
+                }
+                musicRepository.requestIndex(true)
+            }
+            withContext(Dispatchers.Main) { onDone(deleted) }
         }
     }
 

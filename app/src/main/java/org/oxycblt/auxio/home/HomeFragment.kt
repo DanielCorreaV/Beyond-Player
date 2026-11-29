@@ -100,6 +100,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
     private val detailModel: DetailViewModel by activityViewModels()
     @Inject lateinit var uiSettings: UISettings
     @Inject lateinit var recentSongs: RecentSongs
+    @Inject lateinit var musicSettings: org.oxycblt.auxio.music.MusicSettings
     private var discSpinner: DiscSpinner? = null
     private var storagePermissionLauncher: ActivityResultLauncher<String>? = null
     private var getContentLauncher: ActivityResultLauncher<String>? = null
@@ -293,6 +294,12 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
             }
         }
         binding.root.post { if (isAdded) OnboardingDialog.showIfNeeded(requireActivity()) }
+        // A finished download batch that the library cannot see: say so.
+        viewLifecycleOwner.lifecycleScope.launch {
+            org.oxycblt.auxio.music.youtube.YtDownloadService.queueState.collect { s ->
+                if (s.done > 0 && s.active.isEmpty() && !downloadsVisible()) warnDownloadFolder()
+            }
+        }
         // Signing in to YouTube Music: offer to bring the user's saved playlists.
         run {
             var wasLoggedIn = org.oxycblt.auxio.music.youtube.YtSession.isLoggedIn
@@ -590,23 +597,146 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         collectImmediately(playbackModel.song, ::updateNeonRecents)
     }
 
+    private fun downloadsVisible(): Boolean {
+        if (musicSettings.locationMode != org.oxycblt.auxio.music.locations.LocationMode.SAF) {
+            return true
+        }
+        val target = listOf("Music", "BeyondPlayer")
+        return musicSettings.safQuery.source.any { loc ->
+            val parts = loc.path.components.components
+            parts.size <= target.size && parts.indices.all { parts[it].equals(target[it], true) }
+        }
+    }
+
+    private fun warnDownloadFolder() {
+        val context = context ?: return
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        val now = System.currentTimeMillis()
+        if (prefs.getBoolean("dl_folder_mute", false)) return
+        if (now - prefs.getLong("dl_folder_warned_at", 0L) < 24L * 3600 * 1000) return
+        prefs.edit().putLong("dl_folder_warned_at", now).apply()
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+            .setTitle("Tus descargas no aparecen en la biblioteca")
+            .setMessage(
+                "Se guardan en Música/BeyondPlayer, pero esa carpeta no está entre las carpetas de tu " +
+                    "biblioteca. Añade la carpeta Música (o BeyondPlayer) para verlas aquí."
+            )
+            .setPositiveButton("Elegir carpeta") { _, _ -> homeModel.startChooseMusicLocations() }
+            .setNegativeButton("Más tarde", null)
+            .setNeutralButton("No avisar más") { _, _ ->
+                prefs.edit().putBoolean("dl_folder_mute", true).apply()
+            }
+            .show()
+    }
+
     private fun offerYouTubeImport() {
         val context = context ?: return
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
         if (prefs.getBoolean("yt_import_offered", false)) return
         prefs.edit().putBoolean("yt_import_offered", true).apply()
         com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
-            .setTitle("¿Traer tus listas de YouTube Music?")
+            .setTitle("¿Traer listas de YouTube Music?")
             .setMessage(
-                "Se añaden a la app para escucharlas en streaming; no se descarga nada. " +
+                "Elige cuáles de tus listas guardadas quieres traer. Se escuchan en streaming; no se descarga nada. " +
                     "Después puedes descargar lo que quieras."
             )
-            .setPositiveButton("Traer mis listas") { _, _ -> importYouTubeLists() }
+            .setPositiveButton("Elegir listas") { _, _ -> importYouTubeLists() }
             .setNegativeButton("Ahora no", null)
             .show()
     }
 
     private fun importYouTubeLists() {
+        val context = requireContext().applicationContext
+        viewLifecycleOwner.lifecycleScope.launch {
+            val found =
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        org.oxycblt.auxio.music.youtube.YtExplore
+                            .page(
+                                "FEmusic_liked_playlists",
+                                java.io.File(context.cacheDir, "yt_explore"),
+                                300,
+                            )
+                            .flatMap { it.items }
+                            .filter { it.kind == org.oxycblt.auxio.music.youtube.ExploreKind.PLAYLIST }
+                            .mapNotNull { item ->
+                                val id = (item.playlistId ?: item.browseId)?.removePrefix("VL")
+                                if (id.isNullOrEmpty() || id == "LM") null else item to id
+                            }
+                            .distinctBy { it.second }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+            when {
+                found == null ->
+                    android.widget.Toast.makeText(
+                            context,
+                            "No se pudieron leer tus listas. Inténtalo más tarde.",
+                            android.widget.Toast.LENGTH_LONG,
+                        )
+                        .show()
+                found.isEmpty() ->
+                    android.widget.Toast.makeText(
+                            context,
+                            "No encontré listas guardadas en tu cuenta.",
+                            android.widget.Toast.LENGTH_LONG,
+                        )
+                        .show()
+                else -> chooseYouTubeLists(found)
+            }
+        }
+    }
+
+    /** Lets the user tick which of their YouTube Music playlists to bring. */
+    private fun chooseYouTubeLists(
+        found: List<Pair<org.oxycblt.auxio.music.youtube.ExploreItem, String>>
+    ) {
+        val context = context ?: return
+        val model = musicModel
+        PlaylistPickerSheet.show(requireActivity(), found) { ids ->
+            val links = ids.map { "https://music.youtube.com/playlist?list=" + it }
+            if (links.isNotEmpty()) model.importFromYouTube(links.joinToString("\n"))
+        }
+        if (context != null) return
+        val names =
+            found
+                .map { (item, _) ->
+                    if (item.subtitle.isBlank()) item.title else item.title + " · " + item.subtitle
+                }
+                .toTypedArray()
+        val checked = BooleanArray(found.size)
+        val dialog =
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                .setTitle("Elige las listas que quieres traer")
+                .setMultiChoiceItems(names, checked) { _, index, on -> checked[index] = on }
+                .setPositiveButton("Traer") { _, _ ->
+                    val links =
+                        found
+                            .filterIndexed { index, _ -> checked[index] }
+                            .map { "https://music.youtube.com/playlist?list=" + it.second }
+                    if (links.isNotEmpty()) {
+                        musicModel.importFromYouTube(links.joinToString("\n"))
+                    }
+                }
+                .setNegativeButton("Cancelar", null)
+                .setNeutralButton("Marcar todas", null)
+                .create()
+        dialog.show()
+        // Set after show() so the button toggles the ticks without closing the dialog.
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener { btn ->
+            val on = checked.any { !it }
+            for (index in checked.indices) {
+                checked[index] = on
+                dialog.listView.setItemChecked(index, on)
+            }
+            (btn as android.widget.Button).text = if (on) "Ninguna" else "Marcar todas"
+        }
+    }
+
+    private fun importYouTubeListsAll() {
         val context = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
             val links =
@@ -888,6 +1018,14 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         for (fixed in 0..2) {
             binding.homeTabs.getTabAt(fixed)?.view?.minimumWidth =
                 (48 * resources.displayMetrics.density).toInt()
+        }
+        // Big enough to hit with a big finger.
+        val tabDensity = resources.displayMetrics.density
+        for (i in 0 until binding.homeTabs.tabCount) {
+            binding.homeTabs.getTabAt(i)?.view?.let { view ->
+                view.minimumHeight = (52 * tabDensity).toInt()
+                view.minimumWidth = ((if (i < 3) 56 else 72) * tabDensity).toInt()
+            }
         }
         // Vertical swipes on the tab bar (on the tabs and on the gaps between them).
         val pivot = tabPivot(binding)

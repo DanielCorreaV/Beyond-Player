@@ -73,6 +73,17 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var uiSettings: UISettings
     @Inject lateinit var musicRepository: org.oxycblt.auxio.music.MusicRepository
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        // The layouts are built from fixed blocks: past 1.15x the system font size stops growing here.
+        val config = newBase.resources.configuration
+        if (config.fontScale > 1.15f) {
+            val capped = android.content.res.Configuration(config).apply { fontScale = 1.15f }
+            super.attachBaseContext(newBase.createConfigurationContext(capped))
+        } else {
+            super.attachBaseContext(newBase)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Start loading the saved library now, in parallel with everything else.

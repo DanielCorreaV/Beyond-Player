@@ -36,6 +36,16 @@ object YtDownloadIndex {
         runCatching { prefs(context).edit().putString(videoId, displayName).apply() }
     }
 
+    /** The video whose download was saved under [displayName], if the index remembers it. */
+    fun videoIdOf(context: Context, displayName: String): String? =
+        runCatching { prefs(context).all.entries.firstOrNull { it.value == displayName }?.key }
+            .getOrNull()
+
+    /** Forgets that [videoId] was downloaded (its file is gone). */
+    fun forget(context: Context, videoId: String) {
+        runCatching { prefs(context).edit().remove(videoId).apply() }
+    }
+
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

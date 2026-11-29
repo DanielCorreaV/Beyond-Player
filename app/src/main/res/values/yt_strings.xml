@@ -73,4 +73,5 @@
     <string name="lbl_lyrics_zoom">Agrandar la línea actual</string>
     <string name="lbl_new_list">Nueva lista</string>
     <string name="lbl_new_list_sub">Toca para crear</string>
+    <string name="lbl_yt_delete_download">Eliminar descarga</string>
 </resources>

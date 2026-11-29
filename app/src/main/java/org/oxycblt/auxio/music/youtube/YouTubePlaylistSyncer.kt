@@ -86,6 +86,32 @@ class YouTubePlaylistSyncer(
         return musicRepository.refreshFromCache()
     }
 
+    /** Runs a normal library scan and waits (up to two minutes) until a complete library is published. */
+    private suspend fun awaitFullIndex() {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            kotlinx.coroutines.withTimeoutOrNull(120_000) {
+                val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+                val updated = kotlinx.coroutines.CompletableDeferred<Unit>()
+                val listener =
+                    object : MusicRepository.UpdateListener {
+                        override fun onMusicChanges(changes: MusicRepository.Changes) {
+                            if (armed.get() && changes.deviceLibrary && !changes.partial) {
+                                updated.complete(Unit)
+                            }
+                        }
+                    }
+                musicRepository.addUpdateListener(listener)
+                try {
+                    armed.set(true)
+                    musicRepository.requestIndex(true)
+                    updated.await()
+                } finally {
+                    musicRepository.removeUpdateListener(listener)
+                }
+            }
+        }
+    }
+
     /** Read the YouTube playlist behind [link] and make the local playlist match it. */
     suspend fun syncOne(link: String): YouTubeImportItem {
         val id =
@@ -139,6 +165,25 @@ class YouTubePlaylistSyncer(
         if (addCloudSongs(match.missing)) {
             musicRepository.library?.let { library = it }
             match = SongMatcher.match(remote.tracks, library.songs.filter { it.uri.scheme != "yt" })
+        }
+        // A fresh library has no cache to reload from: the cloud songs just added never showed up and the
+        // playlist would be created empty. If none of them is there, scan once and look again.
+        val wanted = match.missing.mapNotNull { it.videoId }
+        if (wanted.isNotEmpty()) {
+            val present =
+                library.songs
+                    .filter { it.uri.scheme == "yt" }
+                    .map { it.uri.toString().removePrefix("yt://") }
+                    .toSet()
+            if (wanted.none { it in present }) {
+                L.d("YT import: cloud songs missing from the library, running a full scan")
+                awaitFullIndex()
+                musicRepository.library?.takeIf { !musicRepository.isLibraryPartial }?.let {
+                    library = it
+                }
+                match =
+                    SongMatcher.match(remote.tracks, library.songs.filter { it.uri.scheme != "yt" })
+            }
         }
         val cloudSongs =
             library.songs

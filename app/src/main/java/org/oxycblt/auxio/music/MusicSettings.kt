@@ -118,7 +118,16 @@ class MusicSettingsImpl @Inject constructor(@ApplicationContext private val cont
             val mode =
                 sharedPreferences.getInt(
                     getString(R.string.set_key_locations_mode),
-                    IntegerTable.LOCATION_MODE_SAF,
+                    // Nothing chosen yet: the system database (the Music folder), unless folders were picked before.
+                    if (
+                        sharedPreferences
+                            .getString(getString(R.string.set_key_music_locations), "")
+                            .isNullOrEmpty()
+                    ) {
+                        IntegerTable.LOCATION_MODE_MEDIA_STORE
+                    } else {
+                        IntegerTable.LOCATION_MODE_SAF
+                    },
                 )
             return LocationMode.fromInt(mode) ?: LocationMode.SAF
         }
@@ -170,7 +179,12 @@ class MusicSettingsImpl @Inject constructor(@ApplicationContext private val cont
             val filterMode =
                 sharedPreferences.getInt(
                     getString(R.string.set_key_filter_mode),
-                    IntegerTable.FILTER_MODE_EXCLUDE,
+                    // Never configured: only the Music folder.
+                    if (sharedPreferences.contains(getString(R.string.set_key_filtered_locations))) {
+                        IntegerTable.FILTER_MODE_EXCLUDE
+                    } else {
+                        IntegerTable.FILTER_MODE_INCLUDE
+                    },
                 )
             val filteredLocations =
                 unlikelyToBeNull(
@@ -180,6 +194,13 @@ class MusicSettingsImpl @Inject constructor(@ApplicationContext private val cont
                         )
                     )
                     .toUnopenedLocations()
+                    .ifEmpty {
+                        if (sharedPreferences.contains(getString(R.string.set_key_filtered_locations))) {
+                            emptyList()
+                        } else {
+                            defaultMusicFolder()
+                        }
+                    }
             val excludeNonMusic =
                 sharedPreferences.getBoolean(getString(R.string.set_key_exclude_non_music), true)
             return MediaStore.Query(
@@ -249,6 +270,15 @@ class MusicSettingsImpl @Inject constructor(@ApplicationContext private val cont
 
     private fun List<Location>.stringify(): String =
         joinToString(separator = ";") { it.uri.toString().replace(";", "\\;") }
+
+    /** The phone's Music folder, as a filter location (no folder permission is needed for the media database). */
+    private fun defaultMusicFolder(): List<Location.Unopened> =
+        listOfNotNull(
+            Location.Unopened.from(
+                context,
+                "content://com.android.externalstorage.documents/tree/primary%3AMusic".toUri(),
+            )
+        )
 
     private fun String.toOpenedLocations(): List<Location.Opened> =
         splitEscaped { it == ';' }

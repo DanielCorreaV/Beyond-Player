@@ -139,6 +139,25 @@ abstract class MenuDialogFragment<M : Menu> :
         }
 
 
+                // A downloaded song (in Music/BeyondPlayer) can be deleted from its menu.
+        if (casted is Menu.ForSong && casted.song.uri.scheme != "yt") {
+            val parts = casted.song.path.components.components
+            if (
+                parts.size >= 2 &&
+                    parts[0].equals("Music", true) &&
+                    parts[1].equals("BeyondPlayer", true)
+            ) {
+                builder
+                    .add(
+                        0,
+                        org.oxycblt.auxio.R.id.action_yt_delete,
+                        0,
+                        org.oxycblt.auxio.R.string.lbl_yt_delete_download,
+                    )
+                    .setIcon(org.oxycblt.auxio.R.drawable.ic_delete_24)
+            }
+        }
+
         // Disable any menu options as specified by the impl
         val disabledIds = getDisabledItemIds(casted)
         val visible =

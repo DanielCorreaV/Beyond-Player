@@ -96,6 +96,37 @@ class SongMenuDialogFragment : MenuDialogFragment<Menu.ForSong>() {
                     )
                     .show()
             }
+            R.id.action_yt_delete -> {
+                val ctx = requireContext()
+                val song = menu.song
+                val run = { keep: Boolean ->
+                    musicModel.deleteDownload(song, keep) { ok ->
+                        android.widget.Toast
+                            .makeText(
+                                ctx,
+                                if (!ok) {
+                                    "No se pudo eliminar el archivo. Bórralo desde tu gestor de archivos."
+                                } else if (keep) {
+                                    "Descarga eliminada. Sigue disponible en streaming."
+                                } else {
+                                    "Descarga eliminada."
+                                },
+                                android.widget.Toast.LENGTH_LONG,
+                            )
+                            .show()
+                    }
+                }
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
+                    .setTitle("¿Eliminar la descarga?")
+                    .setMessage(
+                        "«" + song.name.resolve(ctx) + "» se borrará de tu teléfono. " +
+                            "¿Quieres conservarla para escucharla en streaming?"
+                    )
+                    .setPositiveButton("Conservar en streaming") { _, _ -> run(true) }
+                    .setNeutralButton("Eliminar del todo") { _, _ -> run(false) }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
             R.id.action_yt_download -> {
 
                 val ctx = requireContext()

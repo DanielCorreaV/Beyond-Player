@@ -616,27 +616,61 @@ class MainFragment :
         bar.setText(text)
     }
 
-    private fun updateYouTubeImporting(importing: Boolean) {
+    private var importBar: com.google.android.material.snackbar.Snackbar? = null
 
+    private fun updateYouTubeImporting(importing: Boolean) {
         if (importing) {
-            if (youTubeProgressDialog == null) {
-                youTubeProgressDialog = YouTubeImportDialogs.showProgressDialog(requireContext())
-                val (current, total) = musicModel.youTubeProgress.value
-                youTubeProgressDialog?.update(current, total)
-            }
+            val (current, total) = musicModel.youTubeProgress.value
+            showImportBar(current, total)
         } else {
-            youTubeProgressDialog?.dismiss()
-            youTubeProgressDialog = null
+            importBar?.dismiss()
+            importBar = null
         }
     }
 
     private fun updateYouTubeProgress(progress: Pair<Int, Int>) {
-        youTubeProgressDialog?.update(progress.first, progress.second)
+        if (musicModel.youTubeImporting.value) showImportBar(progress.first, progress.second)
+    }
+
+    /** A thin non-blocking bar above the mini player; the app stays usable while lists are brought. */
+    private fun showImportBar(current: Int, total: Int) {
+        val text =
+            if (total > 1) "Trayendo tus listas… $current de $total" else "Trayendo tu lista…"
+        val bar = importBar
+        if (bar != null) {
+            bar.setText(text)
+            return
+        }
+        val binding = requireBinding()
+        importBar =
+            com.google.android.material.snackbar.Snackbar.make(
+                    binding.root,
+                    text,
+                    com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE,
+                )
+                .also {
+                    it.anchorView = binding.playbackSheet
+                    it.show()
+                }
     }
 
     private fun handleYouTubeResult(result: YouTubeImportResult?) {
         if (result == null) return
-        YouTubeImportDialogs.showResultDialog(requireContext(), result)
+        val done =
+            result.items.filterIsInstance<org.oxycblt.auxio.music.youtube.YouTubeImportItem.Done>()
+        if (result.items.isEmpty() || done.size != result.items.size) {
+            // Something failed (or nothing to do): the detailed report.
+            YouTubeImportDialogs.showResultDialog(requireContext(), result)
+        } else {
+            val binding = requireBinding()
+            com.google.android.material.snackbar.Snackbar.make(
+                    binding.root,
+                    "${done.size} listas · ${done.sumOf { it.total }} canciones",
+                    com.google.android.material.snackbar.Snackbar.LENGTH_LONG,
+                )
+                .setAnchorView(binding.playbackSheet)
+                .show()
+        }
         musicModel.youTubeImportResult.consume()
     }
 
