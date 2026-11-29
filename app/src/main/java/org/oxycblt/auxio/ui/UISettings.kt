@@ -68,7 +68,7 @@ class UISettingsImpl @Inject constructor(@ApplicationContext context: Context) :
             AppStyle.from(
                 sharedPreferences.getInt(
                     getString(R.string.set_key_style),
-                    AppStyle.CLASSIC.value,
+                    AppStyle.VINYL.value,
                 )
             )
 

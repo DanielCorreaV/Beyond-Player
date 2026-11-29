@@ -71,4 +71,6 @@
     <string name="lbl_lyrics_sync">Sincronizar</string>
     <string name="lbl_lyrics_settings">Ajustes de la letra</string>
     <string name="lbl_lyrics_zoom">Agrandar la línea actual</string>
+    <string name="lbl_new_list">Nueva lista</string>
+    <string name="lbl_new_list_sub">Toca para crear</string>
 </resources>

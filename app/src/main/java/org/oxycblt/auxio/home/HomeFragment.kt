@@ -282,6 +282,27 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         lap("collectors")
         setupNeonDashboard(binding)
         lap("dashboard")
+        // First-run tour: its last step asks to open the account tab or the music folders.
+        requireActivity().supportFragmentManager.setFragmentResultListener(
+            OnboardingDialog.RESULT,
+            viewLifecycleOwner,
+        ) { _, result ->
+            when (result.getString("go")) {
+                "account" -> binding.homePager.setCurrentItem(1, true)
+                "folders" -> homeModel.startChooseMusicLocations()
+            }
+        }
+        binding.root.post { if (isAdded) OnboardingDialog.showIfNeeded(requireActivity()) }
+        // Signing in to YouTube Music: offer to bring the user's saved playlists.
+        run {
+            var wasLoggedIn = org.oxycblt.auxio.music.youtube.YtSession.isLoggedIn
+            viewLifecycleOwner.lifecycleScope.launch {
+                org.oxycblt.auxio.music.youtube.YtSession.loggedIn.collect { now ->
+                    if (now && !wasLoggedIn) offerYouTubeImport()
+                    wasLoggedIn = now
+                }
+            }
+        }
         run {
             val main = android.os.Looper.getMainLooper().thread
             val from = android.os.SystemClock.elapsedRealtime()
@@ -391,10 +412,15 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
             }
         root.addView(plate)
         val fit = {
-            val top =
+            val inset =
                 androidx.core.view.ViewCompat.getRootWindowInsets(root)
                     ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())
                     ?.top ?: 0
+            // Only the part of the status bar that lies inside this view: on phones where the app
+            // starts below the status bar there is nothing to cover.
+            val at = IntArray(2)
+            root.getLocationOnScreen(at)
+            val top = (inset - at[1]).coerceAtLeast(0)
             if (plate.layoutParams.height != top) {
                 plate.layoutParams.height = top
                 plate.requestLayout()
@@ -556,6 +582,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                     AppStyle.POP -> POP_GRADIENTS
                     else -> NEON_GRADIENTS
                 },
+                { musicModel.createPlaylist() },
             ) { playlist ->
                 detailModel.showPlaylist(playlist)
             }
@@ -563,12 +590,72 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         collectImmediately(playbackModel.song, ::updateNeonRecents)
     }
 
+    private fun offerYouTubeImport() {
+        val context = context ?: return
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        if (prefs.getBoolean("yt_import_offered", false)) return
+        prefs.edit().putBoolean("yt_import_offered", true).apply()
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+            .setTitle("¿Traer tus listas de YouTube Music?")
+            .setMessage(
+                "Se añaden a la app para escucharlas en streaming; no se descarga nada. " +
+                    "Después puedes descargar lo que quieras."
+            )
+            .setPositiveButton("Traer mis listas") { _, _ -> importYouTubeLists() }
+            .setNegativeButton("Ahora no", null)
+            .show()
+    }
+
+    private fun importYouTubeLists() {
+        val context = requireContext().applicationContext
+        viewLifecycleOwner.lifecycleScope.launch {
+            val links =
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        org.oxycblt.auxio.music.youtube.YtExplore
+                            .page(
+                                "FEmusic_liked_playlists",
+                                java.io.File(context.cacheDir, "yt_explore"),
+                                300,
+                            )
+                            .flatMap { it.items }
+                            .filter { it.kind == org.oxycblt.auxio.music.youtube.ExploreKind.PLAYLIST }
+                            .mapNotNull { (it.playlistId ?: it.browseId)?.removePrefix("VL") }
+                            .filter { it.isNotEmpty() && it != "LM" }
+                            .distinct()
+                            .map { "https://music.youtube.com/playlist?list=$it" }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+            when {
+                links == null ->
+                    android.widget.Toast.makeText(
+                            context,
+                            "No se pudieron leer tus listas. Inténtalo más tarde.",
+                            android.widget.Toast.LENGTH_LONG,
+                        )
+                        .show()
+                links.isEmpty() ->
+                    android.widget.Toast.makeText(
+                            context,
+                            "No encontré listas guardadas en tu cuenta.",
+                            android.widget.Toast.LENGTH_LONG,
+                        )
+                        .show()
+                else -> musicModel.importFromYouTube(links.joinToString("\n"))
+            }
+        }
+    }
+
     private fun updateNeonLists(playlists: List<Playlist>) {
         val binding = requireBinding()
         (binding.homeLists.layoutManager as? GridLayoutManager)?.spanCount =
-            playlists.size.coerceIn(1, 2)
+            (playlists.size + 1).coerceIn(1, 2)
         (binding.homeLists.adapter as? NeonPlaylistAdapter)?.submit(playlists)
-        binding.homeListsSection.isVisible = playlists.isNotEmpty()
+        binding.homeListsSection.isVisible = true
         refreshNeonRecents()
     }
 
@@ -743,6 +830,27 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         } else {
             binding.homeTabs.isVisible = true
             binding.homeTabs.tabMode = com.google.android.material.tabs.TabLayout.MODE_SCROLLABLE
+            if (
+                uiSettings.style != AppStyle.CLASSIC &&
+                    binding.homeTabs.tabIndicatorGravity ==
+                        com.google.android.material.tabs.TabLayout.INDICATOR_GRAVITY_STRETCH
+            ) {
+                // Pill, icon and text with guaranteed contrast (the theme gave the icon the pill's own color).
+                val tabs = binding.homeTabs
+                val pill = com.google.android.material.color.MaterialColors.getColor(
+                    tabs, androidx.appcompat.R.attr.colorPrimary)
+                val onPill = com.google.android.material.color.MaterialColors.getColor(
+                    tabs, com.google.android.material.R.attr.colorOnPrimary)
+                val idle = com.google.android.material.color.MaterialColors.getColor(
+                    tabs, com.google.android.material.R.attr.colorOnSurfaceVariant)
+                tabs.setSelectedTabIndicatorColor(pill)
+                tabs.setTabTextColors(idle, onPill)
+                tabs.tabIconTint =
+                    android.content.res.ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()),
+                        intArrayOf(onPill, idle),
+                    )
+            }
             toolbarParams.scrollFlags =
                 if (uiSettings.style == AppStyle.CLASSIC) {
                     AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or

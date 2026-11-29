@@ -331,10 +331,29 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
                 playbackModel.togglePlaying()
             }
         val nextButton = transport(R.drawable.ic_lyrics_next_24, R.string.desc_skip_next) { playbackModel.next() }
+        // The progress line is also a seek bar: drag it to choose the point of the song.
+        var seeking = false
         val miniProgress =
-            ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            android.widget.SeekBar(context).apply {
                 max = 1
                 progressTintList = android.content.res.ColorStateList.valueOf(onSurface)
+                thumbTintList = android.content.res.ColorStateList.valueOf(onSurface)
+                splitTrack = false
+                setPadding((14 * d).toInt(), 0, (14 * d).toInt(), 0)
+                setOnSeekBarChangeListener(
+                    object : android.widget.SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(bar: android.widget.SeekBar, value: Int, fromUser: Boolean) {}
+
+                        override fun onStartTrackingTouch(bar: android.widget.SeekBar) {
+                            seeking = true
+                        }
+
+                        override fun onStopTrackingTouch(bar: android.widget.SeekBar) {
+                            seeking = false
+                            playbackModel.seekTo(bar.progress.toLong())
+                        }
+                    }
+                )
             }
         val info =
             LinearLayout(context).apply {
@@ -350,7 +369,7 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 val h = (14 * d).toInt()
-                setPadding(h, (6 * d).toInt(), (6 * d).toInt(), (8 * d).toInt())
+                setPadding(h, 0, (6 * d).toInt(), (8 * d).toInt())
                 addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 val size = (48 * d).toInt()
                 addView(prevButton, LinearLayout.LayoutParams(size, size))
@@ -374,7 +393,7 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
                 clipToOutline = true
                 addView(
                     miniProgress,
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (3 * d).toInt()),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (28 * d).toInt()),
                 )
                 addView(miniRow)
             }
@@ -426,7 +445,7 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
                 }
             }
             viewLifecycleOwner.lifecycleScope.launch {
-                playbackModel.positionDs.collect { miniProgress.progress = it.toInt() }
+                playbackModel.positionDs.collect { if (!seeking) miniProgress.progress = it.toInt() }
             }
             viewLifecycleOwner.lifecycleScope.launch {
                 playbackModel.song.collectLatest { song ->

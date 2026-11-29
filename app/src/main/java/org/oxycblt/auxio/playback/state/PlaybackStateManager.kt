@@ -365,6 +365,11 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
     @Volatile private var pendingDeferredPlayback: DeferredPlayback? = null
     @Volatile private var isInitialized = false
 
+    /** How many songs of the "play next" block, right after the current song, are still waiting. */
+    private var nextUp = 0
+    /** True while the manager itself moves items to build that block. */
+    private var internalMove = false
+
     override val progression
         get() = stateMirror.progression
 
@@ -505,7 +510,22 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
                 }
             }
             L.d("Adding ${songs.size} songs to start of queue")
-            stateHolder.playNext(songs, StateAck.PlayNext(stateMirror.index + 1, songs.size))
+            val waiting = nextUp
+            val from = stateMirror.index + 1
+            stateHolder.playNext(songs, StateAck.PlayNext(from, songs.size))
+            if (waiting > 0) {
+                // The new songs landed right after the current one; send them behind the ones that
+                // were already waiting, one by one, so they keep the order they were chosen in.
+                internalMove = true
+                try {
+                    repeat(songs.size) {
+                        stateHolder.move(from, from + songs.size + waiting - 1, StateAck.Move(from, from + songs.size + waiting - 1))
+                    }
+                } finally {
+                    internalMove = false
+                }
+            }
+            nextUp = waiting + songs.size
         }
     }
 
@@ -617,6 +637,10 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
         when (ack) {
             is StateAck.IndexMoved -> {
                 val rawQueue = stateHolder.resolveQueue()
+                // One step forward eats one song of the block; any other jump forgets it.
+                val newIdx = rawQueue.resolveIndex()
+                if (newIdx == stateMirror.index + 1) nextUp = (nextUp - 1).coerceAtLeast(0)
+                else if (newIdx != stateMirror.index) nextUp = 0
                 stateMirror = stateMirror.copy(index = rawQueue.resolveIndex(), rawQueue = rawQueue)
                 listeners.forEach { it.onIndexMoved(stateMirror.index) }
             }
@@ -639,6 +663,7 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
                 }
             }
             is StateAck.Move -> {
+                if (!internalMove) nextUp = 0
                 val rawQueue = stateHolder.resolveQueue()
                 val newIndex = rawQueue.resolveIndex()
                 val change =
@@ -660,6 +685,9 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
                 }
             }
             is StateAck.Remove -> {
+                val cur = stateMirror.index
+                if (ack.index == cur) nextUp = (nextUp - 1).coerceAtLeast(0)
+                else if (ack.index > cur && ack.index <= cur + nextUp) nextUp -= 1
                 val rawQueue = stateHolder.resolveQueue()
                 val newIndex = rawQueue.resolveIndex()
                 val change =
@@ -684,6 +712,7 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
                 }
             }
             is StateAck.QueueReordered -> {
+                nextUp = 0
                 val rawQueue = stateHolder.resolveQueue()
                 stateMirror =
                     stateMirror.copy(
@@ -701,6 +730,7 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
                 }
             }
             is StateAck.NewPlayback -> {
+                nextUp = 0
                 val rawQueue = stateHolder.resolveQueue()
                 stateMirror =
                     stateMirror.copy(

@@ -78,6 +78,7 @@ class NeonRecentAdapter(private val onClick: (Song) -> Unit) :
 class NeonPlaylistAdapter(
     private val favoritesName: String,
     private val gradients: Array<IntArray>,
+    private val onNew: () -> Unit,
     private val onClick: (Playlist) -> Unit,
 ) : RecyclerView.Adapter<NeonPlaylistAdapter.Holder>() {
     private var playlists = listOf<Playlist>()
@@ -87,17 +88,30 @@ class NeonPlaylistAdapter(
         notifyDataSetChanged()
     }
 
-    override fun getItemCount() = playlists.size
+    override fun getItemCount() = playlists.size + 1
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         Holder(LayoutInflater.from(parent.context).inflate(R.layout.item_neon_list, parent, false))
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
-        val playlist = playlists[position]
         val context = holder.itemView.context
+        if (position == 0) {
+            // First card: shortcut to create a playlist.
+            val soft = gradients[0].map { (it and 0x00FFFFFF) or 0x66000000 }.toIntArray()
+            holder.tile.background =
+                GradientDrawable(GradientDrawable.Orientation.TL_BR, soft).apply {
+                    cornerRadius = context.resources.displayMetrics.density * 14
+                }
+            holder.icon.setImageResource(R.drawable.ic_new_list_24)
+            holder.title.setText(R.string.lbl_new_list)
+            holder.subtitle.setText(R.string.lbl_new_list_sub)
+            holder.itemView.setOnClickListener { onNew() }
+            return
+        }
+        val playlist = playlists[position - 1]
         val name = playlist.name.resolve(context)
         val liked = playlist.name.raw == favoritesName
-        val colors = gradients[position % gradients.size]
+        val colors = gradients[(position - 1) % gradients.size]
         holder.tile.background =
             GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
                 cornerRadius = context.resources.displayMetrics.density * 14
