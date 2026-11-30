@@ -12,12 +12,15 @@ package org.oxycblt.auxio.home
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -31,6 +34,7 @@ import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
+import com.google.android.material.R as MR
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import dagger.hilt.android.AndroidEntryPoint
@@ -41,15 +45,21 @@ import org.oxycblt.auxio.ui.AppStyle
 /**
  * The first-run tour: pick a style, grant permissions, learn the basics and choose where the music
  * comes from. It is shown once (skippable) and everything it does can also be done from the app.
+ *
+ * Every step has a picture slot at the top: put an image named onboarding_0 ... onboarding_3
+ * (png/webp/jpg) in res/drawable-nodpi and it is used; without it a soft round icon is shown.
  */
 @AndroidEntryPoint
 class OnboardingDialog : DialogFragment() {
     private val musicModel: MusicViewModel by activityViewModels()
     private var step = 0
+    private var shownStep = -1
     private var chosenStyle = -1
     private var body: LinearLayout? = null
-    private var footer: LinearLayout? = null
-    private var counter: TextView? = null
+    private var dots: LinearLayout? = null
+    private var skipButton: View? = null
+    private var backButton: View? = null
+    private var nextButton: View? = null
 
     private val askPermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -74,7 +84,10 @@ class OnboardingDialog : DialogFragment() {
 
     override fun onStart() {
         super.onStart()
-        dialog?.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        dialog?.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
     }
 
     override fun onResume() {
@@ -83,69 +96,115 @@ class OnboardingDialog : DialogFragment() {
         render()
     }
 
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun colorOf(attr: Int) = MaterialColors.getColor(requireContext(), attr, 0)
+
+    private fun withAlpha(color: Int, alpha: Int) = (color and 0x00FFFFFF) or (alpha shl 24)
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
         val context = requireContext()
-        val d = resources.displayMetrics.density
-        val surface = MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurface, 0)
-        val pad = (24 * d).toInt()
+        val surface = colorOf(MR.attr.colorSurface)
+        val side = dp(20)
 
-        val scroll = ScrollView(context).apply { isFillViewport = true }
         val bodyLayout = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(context).apply { isFillViewport = true }
         scroll.addView(
             bodyLayout,
-            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
         )
         body = bodyLayout
 
-        val skip = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-            text = "Omitir"
-            setOnClickListener { finish(null) }
-        }
-        val count = TextView(context).apply {
-            gravity = Gravity.CENTER
-            setTextColor(
-                MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0)
-            )
-        }
-        counter = count
-        val next = MaterialButton(context).apply {
-            text = "Siguiente"
-            setOnClickListener { advance() }
-        }
-        val foot = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(skip)
-            addView(count, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(next)
-        }
-        footer = foot
+        val skip =
+            MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+                text = "Omitir"
+                setOnClickListener { finish(null) }
+            }
+        skipButton = skip
+        val header =
+            LinearLayout(context).apply {
+                gravity = Gravity.END
+                addView(skip)
+            }
+
+        val back =
+            MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+                text = "Atrás"
+                setOnClickListener {
+                    if (step > 0) {
+                        step--
+                        render()
+                    }
+                }
+            }
+        backButton = back
+        val dotsRow = LinearLayout(context).apply { gravity = Gravity.CENTER }
+        dots = dotsRow
+        val next =
+            MaterialButton(context).apply {
+                text = "Siguiente"
+                setOnClickListener { advance() }
+            }
+        nextButton = next
+        val foot =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(back)
+                addView(
+                    dotsRow,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                )
+                addView(next)
+            }
 
         val root =
             LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(surface)
-                setPadding(pad, pad, pad, pad)
-                addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-                addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                setPadding(side, dp(8), side, dp(12))
+                addView(
+                    header,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                addView(
+                    scroll,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+                )
+                addView(
+                    foot,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
             }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.updatePadding(top = pad + bars.top, bottom = pad + bars.bottom)
+            v.updatePadding(top = dp(8) + bars.top, bottom = dp(12) + bars.bottom)
             insets
         }
+        shownStep = -1
         render()
         return root
     }
 
     override fun onDestroyView() {
         body = null
-        footer = null
-        counter = null
+        dots = null
+        skipButton = null
+        backButton = null
+        nextButton = null
         super.onDestroyView()
     }
 
@@ -189,87 +248,216 @@ class OnboardingDialog : DialogFragment() {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
 
+    // --- building blocks ---------------------------------------------------------------------
+
+    private fun text(
+        t: String,
+        appearance: Int,
+        color: Int,
+        center: Boolean = false,
+    ): TextView =
+        TextView(requireContext()).apply {
+            text = t
+            setTextAppearance(appearance)
+            setTextColor(color)
+            if (center) gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+    private fun lp(top: Int = 0, weight: Float = 0f) =
+        LinearLayout.LayoutParams(
+                if (weight > 0f) 0 else ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                weight,
+            )
+            .apply { topMargin = dp(top) }
+
+    /** A rounded container; [selected] paints it with the accent, [onTap] makes it tappable. */
+    private fun card(selected: Boolean = false, onTap: (() -> Unit)? = null): LinearLayout {
+        val primary = colorOf(androidx.appcompat.R.attr.colorPrimary)
+        val bg =
+            GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(
+                    if (selected) withAlpha(primary, 0x26)
+                    else colorOf(MR.attr.colorSurfaceContainerHigh)
+                )
+                setStroke(
+                    dp(if (selected) 2 else 1),
+                    if (selected) primary else colorOf(MR.attr.colorOutlineVariant),
+                )
+            }
+        return LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bg
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            if (onTap != null) {
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onTap() }
+            }
+        }
+    }
+
+    /** The picture of a step: the supplied image if there is one, else a soft round icon. */
+    private fun hero(index: Int, emoji: String): View {
+        val context = requireContext()
+        val compact = resources.displayMetrics.heightPixels / resources.displayMetrics.density < 640
+        val height = dp(if (compact) 120 else 190)
+        val id = resources.getIdentifier("onboarding_$index", "drawable", context.packageName)
+        val box = LinearLayout(context).apply { gravity = Gravity.CENTER }
+        if (id != 0) {
+            box.addView(
+                ImageView(context).apply {
+                    setImageResource(id)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    adjustViewBounds = true
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height),
+            )
+        } else {
+            val size = (height * 0.8f).toInt()
+            box.addView(
+                TextView(context).apply {
+                    text = emoji
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 38f else 56f)
+                    background =
+                        GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(withAlpha(colorOf(androidx.appcompat.R.attr.colorPrimary), 0x26))
+                        }
+                },
+                LinearLayout.LayoutParams(size, size),
+            )
+        }
+        box.layoutParams =
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height).apply {
+                topMargin = dp(8)
+            }
+        return box
+    }
+
+    private fun updateDots() {
+        val row = dots ?: return
+        row.removeAllViews()
+        val primary = colorOf(androidx.appcompat.R.attr.colorPrimary)
+        val idle = colorOf(MR.attr.colorOutlineVariant)
+        for (i in 0 until STEPS) {
+            val active = i == step
+            val dot =
+                View(requireContext()).apply {
+                    background =
+                        GradientDrawable().apply {
+                            cornerRadius = dp(4).toFloat()
+                            setColor(if (active) primary else idle)
+                        }
+                }
+            row.addView(
+                dot,
+                LinearLayout.LayoutParams(dp(if (active) 22 else 8), dp(8)).apply {
+                    marginStart = dp(3)
+                    marginEnd = dp(3)
+                },
+            )
+        }
+    }
+
+    private fun styleBlurb(style: AppStyle) =
+        when (style.value) {
+            0 -> "📚" to "Limpio y tradicional"
+            1 -> "✨" to "Tarjetas con brillo y degradados"
+            2 -> "💿" to "Discos que giran, aire retro"
+            else -> "🎈" to "Colores fuertes y bordes gruesos"
+        }
+
     private fun render() {
         val body = body ?: return
         val context = context ?: return
-        val d = resources.displayMetrics.density
-        val onSurface = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0)
-        val variant = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0)
+        val onSurface = colorOf(MR.attr.colorOnSurface)
+        val variant = colorOf(MR.attr.colorOnSurfaceVariant)
+        val primary = colorOf(androidx.appcompat.R.attr.colorPrimary)
+        val headline = MR.style.TextAppearance_Material3_HeadlineSmall
+        val bodyBig = MR.style.TextAppearance_Material3_BodyLarge
+        val bodyMid = MR.style.TextAppearance_Material3_BodyMedium
+        val titleSmall = MR.style.TextAppearance_Material3_TitleMedium
+
         body.removeAllViews()
+        updateDots()
+        backButton?.visibility = if (step == 0) View.INVISIBLE else View.VISIBLE
+        nextButton?.visibility = if (step == STEPS - 1) View.GONE else View.VISIBLE
+        skipButton?.visibility = if (step == STEPS - 1) View.INVISIBLE else View.VISIBLE
 
-        fun title(t: String) =
-            TextView(context).apply {
-                text = t
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall)
-                setTextColor(onSurface)
-                setPadding(0, (24 * d).toInt(), 0, (8 * d).toInt())
-            }
-        fun sub(t: String) =
-            TextView(context).apply {
-                text = t
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
-                setTextColor(variant)
-                setPadding(0, 0, 0, (16 * d).toInt())
-            }
-        fun row(t: String, small: String? = null): TextView =
-            TextView(context).apply {
-                text = if (small == null) t else "$t\n$small"
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
-                setTextColor(onSurface)
-                setPadding(0, (8 * d).toInt(), 0, (8 * d).toInt())
-            }
-        fun big(label: String, filled: Boolean, onClick: () -> Unit) =
-            MaterialButton(
-                    context,
-                    null,
-                    if (filled) com.google.android.material.R.attr.materialButtonStyle
-                    else com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                )
-                .apply {
-                    text = label
-                    minimumHeight = (56 * d).toInt()
-                    setOnClickListener { onClick() }
-                }
-        fun lp(top: Int = 8) =
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = (top * d).toInt() }
-
-        counter?.text = "${step + 1} / $STEPS"
-        footer?.visibility = View.VISIBLE
-        footer?.getChildAt(0)?.visibility = if (step == STEPS - 1) View.INVISIBLE else View.VISIBLE
-        footer?.getChildAt(2)?.visibility = if (step == STEPS - 1) View.GONE else View.VISIBLE
+        fun head(index: Int, emoji: String, title: String, sub: String?) {
+            body.addView(hero(index, emoji))
+            body.addView(text(title, headline, onSurface, center = true), lp(top = 8))
+            if (sub != null) body.addView(text(sub, bodyBig, variant, center = true), lp(top = 6))
+        }
 
         when (step) {
             0 -> {
-                body.addView(title("Bienvenido a Beyond Player"))
-                body.addView(sub("Elige cómo quieres que se vea. Puedes cambiarlo cuando quieras en Ajustes."))
+                head(
+                    0,
+                    "🎨",
+                    "Bienvenido a Beyond Player",
+                    "Elige cómo quieres que se vea. Puedes cambiarlo cuando quieras en Ajustes.",
+                )
                 val picked = if (chosenStyle < 0) currentStyle() else chosenStyle
-                for (style in AppStyle.values()) {
-                    body.addView(
-                        big(getString(style.nameRes), style.value == picked) {
-                            chosenStyle = style.value
-                            render()
-                        },
-                        lp(),
-                    )
+                val styles = AppStyle.values().toList()
+                for (pair in styles.chunked(2)) {
+                    val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                    for ((i, style) in pair.withIndex()) {
+                        val (emoji, blurb) = styleBlurb(style)
+                        val c =
+                            card(selected = style.value == picked) {
+                                chosenStyle = style.value
+                                render()
+                            }
+                        c.addView(text(emoji, titleSmall, onSurface))
+                        c.addView(text(getString(style.nameRes), titleSmall, onSurface), lp(top = 4))
+                        c.addView(text(blurb, bodyMid, variant), lp(top = 2))
+                        line.addView(
+                            c,
+                            lp(weight = 1f).apply { if (i == 1) marginStart = dp(10) },
+                        )
+                    }
+                    body.addView(line, lp(top = 10))
                 }
             }
             1 -> {
-                body.addView(title("Permisos"))
-                body.addView(sub("Solo pedimos lo necesario para que la app funcione bien."))
-                val audioOk = granted(audioPermission())
-                val notifOk = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
-                body.addView(
-                    row(
-                        (if (audioOk) "✓ " else "") + "Leer tu música",
-                        "Para encontrar las canciones de tu teléfono.",
-                    )
+                head(
+                    1,
+                    "🔔",
+                    "Permisos",
+                    "Solo pedimos lo necesario para que la app funcione bien.",
                 )
-                body.addView(
-                    row(
-                        (if (notifOk) "✓ " else "") + "Notificaciones",
-                        "Controles de reproducción y avance de las descargas.",
+                val audioOk = granted(audioPermission())
+                val notifOk =
+                    Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
+                fun permission(emoji: String, title: String, why: String, ok: Boolean) {
+                    val c = card(selected = ok)
+                    val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+                    line.addView(text(emoji, headline, onSurface))
+                    val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                    words.addView(text(title, titleSmall, onSurface))
+                    words.addView(text(why, bodyMid, variant), lp(top = 2))
+                    line.addView(words, lp(weight = 1f).apply { marginStart = dp(14) })
+                    line.addView(
+                        text(if (ok) "✓" else "Pendiente", titleSmall, if (ok) primary else variant)
                     )
+                    c.addView(line)
+                    body.addView(c, lp(top = 10))
+                }
+                permission(
+                    "🎵",
+                    "Leer tu música",
+                    "Para encontrar las canciones de tu teléfono.",
+                    audioOk,
+                )
+                permission(
+                    "🔔",
+                    "Notificaciones",
+                    "Controles de reproducción y avance de las descargas.",
+                    notifOk,
                 )
                 val missing = buildList {
                     if (!audioOk) add(audioPermission())
@@ -277,33 +465,103 @@ class OnboardingDialog : DialogFragment() {
                 }
                 if (missing.isNotEmpty()) {
                     body.addView(
-                        big("Conceder permisos", true) { askPermissions.launch(missing.toTypedArray()) },
-                        lp(16),
+                        MaterialButton(context).apply {
+                            text = "Conceder permisos"
+                            minimumHeight = dp(56)
+                            setOnClickListener { askPermissions.launch(missing.toTypedArray()) }
+                        },
+                        lp(top = 16),
                     )
                 }
             }
             2 -> {
-                body.addView(title("Lo básico"))
-                body.addView(row("Reproductor", "Toca el mini reproductor para abrir el reproductor completo. Desde ahí puedes subir la tira «Cola» para ver y ordenar lo que viene."))
-                body.addView(row("Opciones de una canción", "Usa el menú ⋮ de una canción para reproducirla a continuación, añadirla a la cola o a una lista."))
-                body.addView(row("Letras", "El icono de letras del reproductor muestra la letra sincronizada de las canciones que ya están en tu biblioteca."))
-                body.addView(row("Favoritos y cuenta", "El corazón guarda tus favoritos y la pestaña de cuenta enlaza YouTube Music."))
-            }
-            else -> {
-                body.addView(title("¿De dónde viene tu música?"))
-                body.addView(sub("Puedes empezar por cualquiera y añadir la otra más tarde."))
-                body.addView(big("Vincular YouTube Music", true) { finish("account") }, lp())
-                body.addView(row("", "Inicia sesión y trae tus listas a la app sin descargar nada. Descargas lo que quieras cuando quieras."))
-                body.addView(big("Buscar carpetas en el teléfono", false) { finish("folders") }, lp(16))
-                body.addView(row("", "La carpeta Música ya está incluida. Añade otras si guardas canciones en otro sitio."))
-                body.addView(
-                    MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-                        text = "Más tarde"
-                        setOnClickListener { finish(null) }
-                    },
-                    lp(16),
+                head(2, "🎧", "Lo básico", null)
+                fun tip(emoji: String, title: String, why: String) {
+                    val c = card()
+                    val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+                    line.addView(text(emoji, headline, onSurface))
+                    val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                    words.addView(text(title, titleSmall, onSurface))
+                    words.addView(text(why, bodyMid, variant), lp(top = 2))
+                    line.addView(words, lp(weight = 1f).apply { marginStart = dp(14) })
+                    c.addView(line)
+                    body.addView(c, lp(top = 10))
+                }
+                tip(
+                    "▶️",
+                    "Reproductor",
+                    "Toca el mini reproductor para abrirlo. Arrastra su línea inferior para adelantar la canción y sube la tira «Cola» para ordenar lo que viene.",
+                )
+                tip(
+                    "⋮",
+                    "Opciones de una canción",
+                    "El menú ⋮ sirve para reproducirla a continuación, añadirla a la cola o a una lista.",
+                )
+                tip(
+                    "📝",
+                    "Letras",
+                    "El icono de letras muestra la letra sincronizada de las canciones de tu biblioteca.",
+                )
+                tip(
+                    "❤️",
+                    "Favoritos y cuenta",
+                    "El corazón guarda tus favoritos y la pestaña de cuenta enlaza YouTube Music.",
                 )
             }
+            else -> {
+                head(
+                    3,
+                    "🎶",
+                    "¿De dónde viene tu música?",
+                    "Puedes empezar por cualquiera y añadir la otra más tarde.",
+                )
+                fun choice(emoji: String, title: String, why: String, recommended: Boolean, go: String) {
+                    val c = card(selected = recommended) { finish(go) }
+                    val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+                    line.addView(text(emoji, headline, onSurface))
+                    val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                    words.addView(text(title, titleSmall, onSurface))
+                    words.addView(text(why, bodyMid, variant), lp(top = 2))
+                    line.addView(words, lp(weight = 1f).apply { marginStart = dp(14) })
+                    line.addView(text("›", headline, if (recommended) primary else variant))
+                    c.addView(line)
+                    body.addView(c, lp(top = 12))
+                }
+                choice(
+                    "☁️",
+                    "Vincular YouTube Music",
+                    "Inicia sesión y trae tus listas sin descargar nada. Descargas lo que quieras, cuando quieras.",
+                    true,
+                    "account",
+                )
+                choice(
+                    "📁",
+                    "Carpetas del teléfono",
+                    "La carpeta Música ya está incluida. Añade otras si guardas canciones en otro sitio.",
+                    false,
+                    "folders",
+                )
+                body.addView(
+                    MaterialButton(
+                            context,
+                            null,
+                            androidx.appcompat.R.attr.borderlessButtonStyle,
+                        )
+                        .apply {
+                            text = "Más tarde, quiero explorar primero"
+                            setOnClickListener { finish(null) }
+                        },
+                    lp(top = 12),
+                )
+            }
+        }
+
+        // A short slide-and-fade whenever the step changes (not on every refresh).
+        if (shownStep != step) {
+            shownStep = step
+            body.alpha = 0f
+            body.translationX = dp(24).toFloat()
+            body.animate().alpha(1f).translationX(0f).setDuration(220).start()
         }
     }
 
