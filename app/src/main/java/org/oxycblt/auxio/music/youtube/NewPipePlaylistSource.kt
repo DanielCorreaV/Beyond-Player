@@ -61,11 +61,16 @@ class NewPipePlaylistSource : RemotePlaylistSource {
                     "YT NewPipe: url=$url name='${info.name}' first=${info.relatedItems.size} " +
                         "total=${items.size} errors=${info.errors.size}"
                 )
-                info.errors.take(3).forEach { L.e(it, "YT NewPipe: extractor error") }
+                info.errors.take(3).forEach {
+                    L.e(it, "YT NewPipe: extractor error")
+                    android.util.Log.e("BeyondYT", "extractor error", it)
+                }
                 if (items.isEmpty()) {
                     throw RemotePlaylistException(
                         "YouTube returned no tracks for $id (name='${info.name}', " +
-                            "errors=${info.errors.size}). It may be private, a radio/mix, " +
+                            "errors=${info.errors.size} [" +
+                            info.errors.firstOrNull()?.let { it.javaClass.name + ": " + it.message.orEmpty().take(100) } +
+                            "]). It may be private, a radio/mix, " +
                             "or YouTube changed something."
                     )
                 }
@@ -88,7 +93,12 @@ class NewPipePlaylistSource : RemotePlaylistSource {
                 throw e
             } catch (e: Exception) {
                 L.e(e, "Failed to read YouTube playlist $id")
-                throw RemotePlaylistException("Could not read playlist $id", e)
+                android.util.Log.e("BeyondYT", "Failed to read YouTube playlist $id", e)
+                throw RemotePlaylistException(
+                    "Could not read playlist $id [" + e.javaClass.name + ": " +
+                        e.message.orEmpty().take(120) + "]",
+                    e,
+                )
             }
         }
 

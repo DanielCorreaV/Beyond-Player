@@ -293,6 +293,13 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                 "folders" -> homeModel.startChooseMusicLocations()
             }
         }
+        // The account window can ask to bring the YouTube playlists again at any time.
+        requireActivity().supportFragmentManager.setFragmentResultListener(
+            "yt_import_now",
+            viewLifecycleOwner,
+        ) { _, _ ->
+            importYouTubeLists()
+        }
         binding.root.post { if (isAdded) OnboardingDialog.showIfNeeded(requireActivity()) }
         // A finished download batch that the library cannot see: say so.
         viewLifecycleOwner.lifecycleScope.launch {
@@ -648,6 +655,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
     private fun importYouTubeLists() {
         val context = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
+            var failure: Throwable? = null
             val found =
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     try {
@@ -666,7 +674,9 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                             .distinctBy { it.second }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
+                        failure = e
+                        android.util.Log.e("BeyondYT", "reading the playlists failed", e)
                         null
                     }
                 }
@@ -674,7 +684,9 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                 found == null ->
                     android.widget.Toast.makeText(
                             context,
-                            "No se pudieron leer tus listas. Inténtalo más tarde.",
+                            "No se pudieron leer tus listas. Inténtalo más tarde. [" +
+                                (failure?.let { it.javaClass.name + ": " + it.message.orEmpty().take(140) } ?: "") +
+                                "]",
                             android.widget.Toast.LENGTH_LONG,
                         )
                         .show()

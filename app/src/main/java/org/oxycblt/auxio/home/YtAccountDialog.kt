@@ -149,6 +149,21 @@ class YtAccountDialog : AppCompatDialogFragment() {
         val logoutButton =
             textButton(R.string.lbl_yt_logout) { YtSession.logout(requireContext()) }
         val closeButton = textButton(R.string.lbl_yt_close) { dismissAllowingStateLoss() }
+        val importButton =
+            MaterialButton(
+                    context,
+                    null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                )
+                .apply {
+                    text = "Traer mis listas"
+                    setOnClickListener {
+                        requireActivity()
+                            .supportFragmentManager
+                            .setFragmentResult("yt_import_now", android.os.Bundle())
+                        dismissAllowingStateLoss()
+                    }
+                }
         val buttons =
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -186,6 +201,10 @@ class YtAccountDialog : AppCompatDialogFragment() {
                     switchButton,
                     LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (8 * d).toInt() },
                 )
+                addView(
+                    importButton,
+                    LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (8 * d).toInt() },
+                )
                 addView(status, LinearLayout.LayoutParams(match, wrap))
                 addView(
                     buttons,
@@ -209,6 +228,7 @@ class YtAccountDialog : AppCompatDialogFragment() {
             email.visibility = if (logged && mail.isNotEmpty()) View.VISIBLE else View.GONE
             status.visibility = if (logged) View.VISIBLE else View.GONE
             logoutButton.visibility = if (logged) View.VISIBLE else View.INVISIBLE
+            importButton.visibility = if (logged) View.VISIBLE else View.GONE
             val several = accounts.size > 1
             previous.visibility = if (several) View.VISIBLE else View.INVISIBLE
             next.visibility = if (several) View.VISIBLE else View.INVISIBLE

@@ -50,3 +50,11 @@
 -dontwarn javax.script.**
 -dontwarn jdk.dynalink.**
 -dontwarn java.beans.**
+
+# NewPipeExtractor's protobuf-lite messages are read by reflection (fields like browseId_): keep
+# their fields or R8 removes them and reading any YouTube playlist fails in release-like builds.
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite {
+    <fields>;
+}
+-keep class org.schabi.newpipe.extractor.services.youtube.protos.** { *; }
+-dontwarn com.google.protobuf.**
