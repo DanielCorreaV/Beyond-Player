@@ -78,6 +78,12 @@ class QueueFragment : ViewBindingFragment<FragmentQueueBinding>(), EditClickList
                         queueModel.hidePlayed = !queueModel.hidePlayed
                         queueAdapter.foldPlayed(queueModel.hidePlayed)
                         invalidateItemDecorations()
+                        if (queueModel.hidePlayed) {
+                            // Folded: back to the top, with the playing song right below the pill.
+                            post {
+                                (layoutManager as LinearLayoutManager).scrollToPositionWithOffset(0, 0)
+                            }
+                        }
                     },
                 )
             addItemDecoration(sections)

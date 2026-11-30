@@ -122,6 +122,7 @@ class QueueSectionDecoration(
         clearRect.setEmpty()
         toggleRect.setEmpty()
         val size = parent.adapter?.itemCount ?: return
+        val sticky = stickyTop(parent)
         val onSurface = MaterialColors.getColor(parent, MR.attr.colorOnSurface)
         val onSurfaceVariant = MaterialColors.getColor(parent, MR.attr.colorOnSurfaceVariant)
         val primary = MaterialColors.getColor(parent, androidx.appcompat.R.attr.colorPrimary)
@@ -150,30 +151,7 @@ class QueueSectionDecoration(
             val left = parent.paddingLeft + side
 
             when (section) {
-                PREVIOUS -> {
-                    val text = context.getString(R.string.lbl_queue_previous) + " \u00B7 " + current
-                    val tw = pillPaint.measureText(text)
-                    val padH = dp(14f)
-                    val s = dp(4.5f)
-                    val gap = dp(8f)
-                    val pillH = dp(36f)
-                    val right = left + padH + tw + gap + s * 2 + padH
-                    rect.set(left, cy - pillH / 2, right, cy + pillH / 2)
-                    fill.color = container
-                    c.drawRoundRect(rect, pillH / 2, pillH / 2, fill)
-                    stroke.color = outline
-                    c.drawRoundRect(rect, pillH / 2, pillH / 2, stroke)
-                    pillPaint.color = onSurface
-                    val fm = pillPaint.fontMetrics
-                    c.drawText(text, left + padH, cy - (fm.ascent + fm.descent) / 2, pillPaint)
-                    // Chevron: down while folded (tap to unfold), up while unfolded.
-                    val cx = left + padH + tw + gap + s
-                    val dir = if (previousCollapsed()) 1f else -1f
-                    chevron.color = onSurface
-                    c.drawLine(cx - s, cy - s / 2 * dir, cx, cy + s / 2 * dir, chevron)
-                    c.drawLine(cx, cy + s / 2 * dir, cx + s, cy - s / 2 * dir, chevron)
-                    toggleRect.set(rect.left - dp(8f), rect.top - dp(6f), rect.right + dp(8f), rect.bottom + dp(6f))
-                }
+                PREVIOUS -> if (sticky == null) drawPill(c, parent, cy)
                 NEXT -> {
                     val fm = labelPaint.fontMetrics
                     val baseline = cy - (fm.ascent + fm.descent) / 2
@@ -211,6 +189,67 @@ class QueueSectionDecoration(
                 }
             }
         }
+    }
+
+    /** The pill, centered, with its middle at [cy]. Also sets the tap zone that folds/unfolds. */
+    private fun drawPill(c: Canvas, parent: RecyclerView, cy: Float) {
+        val onSurface = MaterialColors.getColor(parent, MR.attr.colorOnSurface)
+        val container = MaterialColors.getColor(parent, MR.attr.colorSurfaceContainerHigh)
+        val outline = MaterialColors.getColor(parent, MR.attr.colorOutlineVariant)
+        val text = context.getString(R.string.lbl_queue_previous) + " \u00B7 " + index()
+        val tw = pillPaint.measureText(text)
+        val padH = dp(14f)
+        val s = dp(4.5f)
+        val gap = dp(8f)
+        val pillH = dp(36f)
+        val pillW = padH + tw + gap + s * 2 + padH
+        val left = (parent.width - pillW) / 2f
+        rect.set(left, cy - pillH / 2, left + pillW, cy + pillH / 2)
+        fill.color = container
+        c.drawRoundRect(rect, pillH / 2, pillH / 2, fill)
+        stroke.color = outline
+        c.drawRoundRect(rect, pillH / 2, pillH / 2, stroke)
+        pillPaint.color = onSurface
+        val fm = pillPaint.fontMetrics
+        c.drawText(text, left + padH, cy - (fm.ascent + fm.descent) / 2, pillPaint)
+        // Chevron: down while folded (tap to unfold), up while unfolded.
+        val cx = left + padH + tw + gap + s
+        val dir = if (previousCollapsed()) 1f else -1f
+        chevron.color = onSurface
+        c.drawLine(cx - s, cy - s / 2 * dir, cx, cy + s / 2 * dir, chevron)
+        c.drawLine(cx, cy + s / 2 * dir, cx + s, cy - s / 2 * dir, chevron)
+        toggleRect.set(rect.left - dp(12f), rect.top - dp(6f), rect.right + dp(12f), rect.bottom + dp(6f))
+    }
+
+    /**
+     * Where the pinned pill goes (its top), or null when it must not be pinned: folded, or its own
+     * place is visible, or the list has scrolled past the played songs. While the played songs are
+     * unfolded and scrolling through them, the pill stays at the top, and the current song's row
+     * pushes it away when it arrives.
+     */
+    private fun stickyTop(parent: RecyclerView): Float? {
+        val current = index()
+        if (current <= 0 || previousCollapsed()) return null
+        var minPos = Int.MAX_VALUE
+        var first: View? = null
+        var cur: View? = null
+        for (i in 0 until parent.childCount) {
+            val v = parent.getChildAt(i)
+            val p = parent.getChildAdapterPosition(v)
+            if (p == RecyclerView.NO_POSITION) continue
+            if (p < minPos) minPos = p
+            if (p == 0) first = v
+            if (p == current) cur = v
+        }
+        if (minPos > current) return null
+        if (first != null && first.top + first.translationY - pillRowHeight >= 0f) return null
+        val curTop = cur?.let { it.top + it.translationY - pillRowHeight }
+        return if (curTop == null) 0f else minOf(0f, curTop)
+    }
+
+    override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+        val top = stickyTop(parent) ?: return
+        drawPill(c, parent, top + pillRowHeight / 2f)
     }
 
     override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {

@@ -637,6 +637,11 @@ class PlaybackPanelFragment :
             // The carousel only holds a few covers: it is rebuilt every time instead of patched,
             // a patched one sometimes kept the covers of the old positions.
             coverPagerAdapter.update(queue.queue, UpdateInstructions.Replace(0))
+            android.util.Log.i(
+                "AuxioCovers",
+                "rebuilt size=${queue.queue.size} index=${queue.index} scroll=${command.scroll} " +
+                    "names=${queue.queue.take(8).map { it.uid.toString().take(6) }}",
+            )
             if (command.scroll == null) {
                 binding.playbackPager.setCurrentItem(queue.index, false)
             }
@@ -669,6 +674,10 @@ class PlaybackPanelFragment :
             val pos = holder.bindingAdapterPosition
             val want = coverPagerAdapter.currentList.getOrNull(pos) ?: continue
             if (holder.boundUid != want.uid) {
+                android.util.Log.w(
+                    "AuxioCovers",
+                    "stale cover at $pos: shows ${holder.boundUid} wants ${want.uid}",
+                )
                 coverPagerAdapter.notifyItemChanged(pos)
             }
         }

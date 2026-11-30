@@ -657,9 +657,7 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
                 val reached = rawQueue.resolveSongs().getOrNull(newIdx)?.uid
                 val at = nextUpIds.indexOf(reached)
                 nextUpIds =
-                    if (at >= 0) nextUpIds.drop(at + 1)
-                    else if (newIdx == stateMirror.index) nextUpIds
-                    else emptyList()
+                    if (at >= 0) nextUpIds.drop(at + 1) else nextUpIds
                 stateMirror = stateMirror.copy(index = rawQueue.resolveIndex(), rawQueue = rawQueue)
                 listeners.forEach { it.onIndexMoved(stateMirror.index) }
             }
@@ -682,7 +680,24 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
                 }
             }
             is StateAck.Move -> {
-                if (!internalMove) nextUpIds = emptyList()
+                // The row follows the drag: reordered, left or joined, never just forgotten.
+                run {
+                    val live = nextUpIds.take(nextUpCount())
+                    val rq = stateHolder.resolveQueue()
+                    val moved = rq.resolveSongs().getOrNull(ack.to)?.uid
+                    if (moved != null) {
+                        val rest = live.filter { it != moved }
+                        val offset = ack.to - (rq.resolveIndex() + 1)
+                        nextUpIds =
+                            when {
+                                moved in live && offset in 0..rest.size ->
+                                    rest.take(offset) + moved + rest.drop(offset)
+                                moved !in live && offset in 0 until rest.size ->
+                                    rest.take(offset) + moved + rest.drop(offset)
+                                else -> rest
+                            }
+                    }
+                }
                 val rawQueue = stateHolder.resolveQueue()
                 val newIndex = rawQueue.resolveIndex()
                 val change =
