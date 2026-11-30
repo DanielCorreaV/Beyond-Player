@@ -94,6 +94,13 @@ class UISettingsImpl @Inject constructor(@ApplicationContext context: Context) :
         get() = sharedPreferences.getBoolean(getString(R.string.set_key_round_mode), true)
 
     override fun migrate() {
+        // Write the default style, so the settings screen shows what is really in use.
+        if (!sharedPreferences.contains(getString(R.string.set_key_style))) {
+            sharedPreferences.edit {
+                putInt(getString(R.string.set_key_style), AppStyle.VINYL.value)
+                apply()
+            }
+        }
         if (sharedPreferences.contains(OLD_KEY_ACCENT3)) {
             L.d("Migrating $OLD_KEY_ACCENT3")
 

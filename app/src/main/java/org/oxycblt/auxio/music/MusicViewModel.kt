@@ -146,7 +146,8 @@ constructor(
     private fun addYouTubeSongNow(track: YtTrack, onReady: (Song) -> Unit) {
         queueJob?.cancel()
 
-        YtLibrary.add(track)
+        // Not in the library yet: it joins after 30% of it has been played (see the player).
+        YtLibrary.stage(track)
         // Ask YouTube for the stream address right now, while the library refreshes.
         // The song starts at once, so no pre-save of its first seconds: it would compete with
         // the player for the same server connection.
@@ -171,7 +172,9 @@ constructor(
             //    the small cover its row already downloaded.
             YtLibrary.adoptCover(appContext, track)
             val quick =
-                YtLibrary.remoteSong(appContext, track.videoId)?.let { musicRepository.quickSong(it) }
+                (YtLibrary.remoteSong(appContext, track.videoId)
+                    ?: YtLibrary.stagedRemoteSong(appContext, track.videoId))
+                    ?.let { musicRepository.quickSong(it) }
             if (quick != null) {
                 pendingYt = null
                 L.d("YT tap->quick song: ${android.os.SystemClock.elapsedRealtime() - pendingYtAt} ms")
@@ -180,8 +183,11 @@ constructor(
                 delay(2500)
             }
             // 3. The real library (and the full-size cover); the song keeps playing meanwhile.
-            YtLibrary.ensureCovers(appContext)
-            refreshYouTubeLibrary()
+            // A song that is only staged is not in the library, nothing to rebuild yet.
+            if (YtLibrary.contains(track.videoId)) {
+                YtLibrary.ensureCovers(appContext)
+                refreshYouTubeLibrary()
+            }
         }
 
     }

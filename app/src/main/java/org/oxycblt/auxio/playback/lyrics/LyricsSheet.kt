@@ -227,6 +227,7 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
                     text = label
                     setOnClickListener {
                         offsetMs += delta
+                        playbackModel.song.value?.let { saveOffset(it, offsetMs) }
                         paintOffset()
                         recompute()
                     }
@@ -465,6 +466,7 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
                     if (song == null) return@collectLatest
                     title.text = song.name.resolve(context)
                     artist.text = song.artists.resolveNames(context)
+                    offsetMs = savedOffset(song)
                     miniProgress.max = (song.durationMs / 100).toInt().coerceAtLeast(1)
                     if (!inLibrary(song)) {
                         status.setText(R.string.lbl_lyrics_save)
@@ -574,8 +576,32 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
         super.onDestroyView()
     }
 
+    private fun offsetKey(song: Song) =
+        if (song.uri.scheme == "yt") "yt:" + song.uri.toString().removePrefix("yt://")
+        else "uid:" + song.uid.toString()
+
+    private fun savedOffset(song: Song): Long =
+        try {
+            requireContext().getSharedPreferences("lyric_offsets", 0).getLong(offsetKey(song), 0L)
+        } catch (e: Exception) {
+            0L
+        }
+
+    private fun saveOffset(song: Song, ms: Long) {
+        try {
+            requireContext()
+                .getSharedPreferences("lyric_offsets", 0)
+                .edit()
+                .apply { if (ms == 0L) remove(offsetKey(song)) else putLong(offsetKey(song), ms) }
+                .apply()
+        } catch (e: Exception) {
+            // Not remembered; the lyrics still work.
+        }
+    }
+
     private fun inLibrary(song: Song) =
-        song.uri.scheme != "yt" || YtLibrary.contains(song.uri.toString().removePrefix("yt://"))
+        song.uri.scheme != "yt" ||
+            song.uri.toString().removePrefix("yt://").let { YtLibrary.contains(it) || YtLibrary.isStaged(it) }
 
     private fun queryOf(song: Song): LyricsQuery {
         val context = requireContext()

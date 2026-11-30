@@ -188,6 +188,9 @@ object YtLibrary {
             )
         }
 
+    /** Whether this song is playing/queued but has not joined the library yet. */
+    fun isStaged(videoId: String): Boolean = staged.containsKey(videoId)
+
     /** A staged track that is now playing joins the library. True if it was staged. */
     fun promote(videoId: String): Boolean {
         val track = staged.remove(videoId) ?: return false

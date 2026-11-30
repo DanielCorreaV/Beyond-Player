@@ -667,6 +667,22 @@ class ExoPlaybackStateHolder(
         }
     }
 
+    /** A streaming song joins the library once 30% of it has been played (30 s when its length is unknown). */
+    private fun schedulePromotion(song: Song) {
+        val id = song.uri.toString().removePrefix("yt://")
+        if (!org.oxycblt.auxio.music.youtube.YtLibrary.isStaged(id)) return
+        val at = if (song.durationMs > 0) song.durationMs * 3 / 10 else 30_000L
+        player
+            .createMessage { _, _ ->
+                // Only if that very song is still the one playing when it gets there.
+                if (player.currentMediaItem?.song?.uri == song.uri) promoteQueuedYtSong(song)
+            }
+            .setLooper(android.os.Looper.getMainLooper())
+            .setPosition(player.currentMediaItemIndex, at)
+            .setDeleteAfterDelivery(true)
+            .send()
+    }
+
     private fun promoteQueuedYtSong(song: Song) {
         val id = song.uri.toString().removePrefix("yt://")
         if (!org.oxycblt.auxio.music.youtube.YtLibrary.promote(id)) return
@@ -744,7 +760,7 @@ class ExoPlaybackStateHolder(
 
         prefetchNextStream()
         // A streaming song that was only queued joins the library once it plays.
-        mediaItem?.song?.takeIf { it.uri.scheme == "yt" }?.let { promoteQueuedYtSong(it) }
+        mediaItem?.song?.takeIf { it.uri.scheme == "yt" }?.let { schedulePromotion(it) }
         continueWithYouTube()
 
 
