@@ -18,12 +18,14 @@
  
 package org.oxycblt.auxio.playback.queue
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.oxycblt.auxio.list.adapter.UpdateInstructions
+import org.oxycblt.auxio.music.resolve
 import org.oxycblt.auxio.playback.state.PlaybackStateManager
 import org.oxycblt.auxio.playback.state.QueueChange
 import org.oxycblt.auxio.util.Event
@@ -125,6 +127,15 @@ class QueueViewModel @Inject constructor(private val playbackManager: PlaybackSt
      * @param adapterIndex The index of the queue item to play. Does nothing if the index is out of
      *   range.
      */
+    /** Whether the played songs are folded in the queue screen. */
+    var hidePlayed = true
+
+    fun nextUpCount() = playbackManager.nextUpCount()
+
+    fun clearNextUp() = playbackManager.clearNextUp()
+
+    fun parentName(context: Context): String? = playbackManager.parent?.name?.resolve(context)
+
     fun removeQueueDataItem(adapterIndex: Int) {
         if (adapterIndex !in queue.value.indices) {
             return

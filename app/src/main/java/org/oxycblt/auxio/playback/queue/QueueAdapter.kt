@@ -59,6 +59,17 @@ class QueueAdapter(
     private var currentIndex = 0
     private var isPlaying = false
 
+    /** Whether the songs already played are folded (zero height). */
+    var hidePlayed = true
+
+    /** Folds or unfolds the played songs. */
+    fun foldPlayed(hide: Boolean) {
+        hidePlayed = hide
+        if (itemCount > 0) {
+            notifyItemRangeChanged(0, minOf(currentIndex + 1, itemCount), PAYLOAD_UPDATE_POSITION)
+        }
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         QueueSongViewHolder.from(parent)
 
@@ -75,6 +86,17 @@ class QueueAdapter(
         }
 
         viewHolder.isFuture = position > currentIndex
+        val hide = hidePlayed && position < currentIndex
+        val lp = viewHolder.itemView.layoutParams
+        if (lp != null) {
+            val original = viewHolder.originalHeight ?: lp.height.also { viewHolder.originalHeight = it }
+            val wanted = if (hide) 0 else original
+            if (lp.height != wanted) {
+                lp.height = wanted
+                viewHolder.itemView.layoutParams = lp
+            }
+        }
+        viewHolder.itemView.visibility = if (hide) android.view.View.GONE else android.view.View.VISIBLE
         viewHolder.updatePlayingIndicator(position == currentIndex, isPlaying)
     }
 
@@ -118,6 +140,9 @@ class QueueAdapter(
  */
 class QueueSongViewHolder private constructor(private val binding: ItemQueueSongBinding) :
     PlayingIndicatorAdapter.ViewHolder(binding.root), MaterialDragCallback.ViewHolder {
+    /** The height of the row before it was folded. */
+    var originalHeight: Int? = null
+
     override val enabled = true
     override val root = binding.root
     override val body = binding.body

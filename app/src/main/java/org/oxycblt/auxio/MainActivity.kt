@@ -73,6 +73,14 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var uiSettings: UISettings
     @Inject lateinit var musicRepository: org.oxycblt.auxio.music.MusicRepository
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        // The user allowed deleting a song: look at the library again.
+        if (requestCode == 0xDE1 && resultCode == android.app.Activity.RESULT_OK) {
+            musicRepository.requestIndex(true)
+        }
+    }
+
     override fun attachBaseContext(newBase: android.content.Context) {
         // The layouts are built from fixed blocks: past 1.15x the system font size stops growing here.
         val config = newBase.resources.configuration

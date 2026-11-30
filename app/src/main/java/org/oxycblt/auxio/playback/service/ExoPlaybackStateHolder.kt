@@ -433,17 +433,29 @@ class ExoPlaybackStateHolder(
             if (currTimeline.isEmpty) {
                 C.INDEX_UNSET
             } else {
-                currTimeline.getNextWindowIndex(
-                    player.currentMediaItemIndex,
-                    Player.REPEAT_MODE_OFF,
-                    player.shuffleModeEnabled,
-                )
+                // Insert before the song that is shown at position ack.at (the one right after the
+                // current song, or after the songs waiting there); past the end means append.
+                val order = player.unscrambleQueueIndices()
+                if (ack.at in order.indices) order[ack.at] else C.INDEX_UNSET
             }
 
+        val orderBefore = if (currTimeline.isEmpty) emptyList() else player.unscrambleQueueIndices()
+        val countBefore = player.mediaItemCount
         if (nextIndex == C.INDEX_UNSET) {
             player.addMediaItems(songs.map { it.buildMediaItem() })
         } else {
             player.addMediaItems(nextIndex, songs.map { it.buildMediaItem() })
+        }
+        if (player.shuffleModeEnabled && countBefore > 0 && orderBefore.size == countBefore) {
+            // ExoPlayer would scatter the new songs in its shuffle order. Put them exactly where
+            // the queue shows them: at position ack.at, in the order they were given.
+            val insertedAt = if (nextIndex == C.INDEX_UNSET) countBefore else nextIndex
+            val count = songs.size
+            val shifted = orderBefore.map { if (it >= insertedAt) it + count else it }
+            val pos = ack.at.coerceIn(0, shifted.size)
+            val newOrder =
+                shifted.take(pos) + (insertedAt until insertedAt + count).toList() + shifted.drop(pos)
+            player.setShuffleOrder(BetterShuffleOrder(newOrder.toIntArray()))
         }
         playbackManager.ack(this, ack)
         deferSave()

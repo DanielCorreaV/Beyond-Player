@@ -54,6 +54,9 @@ class PlaybackBarFragment : ViewBindingFragment<FragmentPlaybackBarBinding>() {
     private val detailModel: DetailViewModel by activityViewModels()
     @Inject lateinit var uiSettings: UISettings
 
+    /** True while a finger drags the progress line of the bar. */
+    private var scrubbing = false
+
     private fun setupNeonBar(binding: FragmentPlaybackBarBinding) {
         if (uiSettings.style == AppStyle.CLASSIC) return
         val d = resources.displayMetrics.density
@@ -98,6 +101,44 @@ class PlaybackBarFragment : ViewBindingFragment<FragmentPlaybackBarBinding>() {
             setOnLongClickListener {
                 playbackModel.song.value?.let(detailModel::showAlbum)
                 true
+            }
+        }
+
+        // Dragging along the thin line at the bottom of the bar seeks.
+        val stripPx = 28 * resources.displayMetrics.density
+        val bar = binding.playbackProgressBar
+        binding.root.setOnTouchListener { v, e ->
+            val fraction = (e.x / v.width.toFloat()).coerceIn(0f, 1f)
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN ->
+                    if (e.y >= v.height - stripPx && bar.max > 0 && !bar.isIndeterminate) {
+                        scrubbing = true
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        bar.progress = (fraction * bar.max).toInt()
+                        true
+                    } else {
+                        false
+                    }
+                android.view.MotionEvent.ACTION_MOVE ->
+                    if (scrubbing) {
+                        bar.progress = (fraction * bar.max).toInt()
+                        true
+                    } else {
+                        false
+                    }
+                android.view.MotionEvent.ACTION_UP ->
+                    if (scrubbing) {
+                        scrubbing = false
+                        playbackModel.seekTo((fraction * bar.max).toLong())
+                        true
+                    } else {
+                        false
+                    }
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    scrubbing = false
+                    false
+                }
+                else -> false
             }
         }
 
@@ -169,7 +210,9 @@ class PlaybackBarFragment : ViewBindingFragment<FragmentPlaybackBarBinding>() {
     }
 
     private fun updatePosition(positionDs: Long) {
-        requireBinding().playbackProgressBar.progress = positionDs.toInt()
+        if (!scrubbing) {
+            requireBinding().playbackProgressBar.progress = positionDs.toInt()
+        }
     }
 
     private fun updateBarAction(

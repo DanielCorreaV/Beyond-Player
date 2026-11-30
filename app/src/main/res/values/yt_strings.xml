@@ -74,4 +74,11 @@
     <string name="lbl_new_list">Nueva lista</string>
     <string name="lbl_new_list_sub">Toca para crear</string>
     <string name="lbl_yt_delete_download">Eliminar descarga</string>
+    <string name="lbl_device_delete">Eliminar del dispositivo</string>
+    <string name="lbl_queue_previous">Reproducidas</string>
+    <string name="lbl_queue_playing">Estás reproduciendo</string>
+    <string name="lbl_queue_next">Siguiente en la cola</string>
+    <string name="lbl_queue_next_from">Siguiente de %1$s</string>
+    <string name="lbl_queue_next_plain">Después</string>
+    <string name="lbl_queue_clear">Borrar</string>
 </resources>

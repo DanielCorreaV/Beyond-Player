@@ -539,6 +539,46 @@ constructor(
     }
 
     /**
+     * Deletes the file of any local [song]. [onDone] (main thread): deleted?, and when the system
+     * has to ask the user first (Android 11+, files this app did not create) the sender of that prompt.
+     */
+    fun deleteFromDevice(song: Song, onDone: (Boolean, android.content.IntentSender?) -> Unit) {
+        val uri = song.uri
+        viewModelScope.launch(Dispatchers.IO) {
+            var sender: android.content.IntentSender? = null
+            val isDocument = android.provider.DocumentsContract.isDocumentUri(appContext, uri)
+            val deleted =
+                try {
+                    if (isDocument) {
+                        android.provider.DocumentsContract.deleteDocument(
+                            appContext.contentResolver,
+                            uri,
+                        )
+                    } else {
+                        appContext.contentResolver.delete(uri, null, null) > 0
+                    }
+                } catch (e: SecurityException) {
+                    if (android.os.Build.VERSION.SDK_INT >= 30 && !isDocument) {
+                        sender =
+                            try {
+                                android.provider.MediaStore
+                                    .createDeleteRequest(appContext.contentResolver, listOf(uri))
+                                    .intentSender
+                            } catch (e2: Exception) {
+                                null
+                            }
+                    }
+                    false
+                } catch (e: Exception) {
+                    L.w("Could not delete the song: $e")
+                    false
+                }
+            if (deleted) musicRepository.requestIndex(true)
+            withContext(Dispatchers.Main) { onDone(deleted, sender) }
+        }
+    }
+
+    /**
      * Deletes the downloaded file of [song]. With [keepStreaming] the song stays in the library as a
      * cloud song again; otherwise it is gone. [onDone] runs on the main thread with whether the file
      * could be deleted.
@@ -550,6 +590,21 @@ constructor(
         val fileName = song.path.name
         val uri = song.uri
         viewModelScope.launch(Dispatchers.IO) {
+            // The cover lives inside the file: take it out before the file is gone.
+            val embedded: ByteArray? =
+                if (!keepStreaming) {
+                    null
+                } else {
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(appContext, uri)
+                        retriever.embeddedPicture
+                    } catch (e: Exception) {
+                        null
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
+                }
             val deleted =
                 try {
                     if (android.provider.DocumentsContract.isDocumentUri(appContext, uri)) {
@@ -572,7 +627,27 @@ constructor(
                 if (videoId != null) {
                     org.oxycblt.auxio.music.youtube.YtDownloadIndex.forget(appContext, videoId)
                     if (keepStreaming) {
-                        YtLibrary.add(YtTrack(videoId, title, artist, seconds, null))
+                        YtLibrary.add(
+                            YtTrack(
+                                videoId,
+                                title,
+                                artist,
+                                seconds,
+                                if (embedded == null) {
+                                    "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                                } else {
+                                    null
+                                },
+                            )
+                        )
+                        embedded?.let { bytes ->
+                            runCatching {
+                                val target = YtLibrary.coverFile(appContext, videoId)
+                                target.parentFile?.mkdirs()
+                                target.writeBytes(bytes)
+                                java.io.File(target.parentFile, "$videoId.hq").createNewFile()
+                            }
+                        }
                     }
                 }
                 musicRepository.requestIndex(true)

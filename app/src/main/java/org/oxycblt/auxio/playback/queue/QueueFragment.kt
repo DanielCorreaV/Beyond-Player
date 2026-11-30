@@ -36,6 +36,7 @@ import org.oxycblt.auxio.playback.PlaySong
 import org.oxycblt.auxio.playback.PlaybackViewModel
 import org.oxycblt.auxio.ui.ViewBindingFragment
 import org.oxycblt.auxio.util.collectImmediately
+import org.oxycblt.auxio.list.adapter.matches
 import org.oxycblt.musikr.Song
 import timber.log.Timber as L
 
@@ -63,7 +64,24 @@ class QueueFragment : ViewBindingFragment<FragmentQueueBinding>(), EditClickList
         // --- UI SETUP ---
         binding.queueRecycler.apply {
             setRecycledViewPool(org.oxycblt.auxio.home.list.HomePools.of(requireActivity(), "queue"))
+            queueAdapter.hidePlayed = queueModel.hidePlayed
             adapter = queueAdapter
+            val sections =
+                QueueSectionDecoration(
+                    this.context,
+                    { queueModel.index.value },
+                    { queueModel.nextUpCount() },
+                    { queueModel.parentName(this.context) },
+                    { queueModel.clearNextUp() },
+                    { queueModel.hidePlayed },
+                    {
+                        queueModel.hidePlayed = !queueModel.hidePlayed
+                        queueAdapter.foldPlayed(queueModel.hidePlayed)
+                        invalidateItemDecorations()
+                    },
+                )
+            addItemDecoration(sections)
+            addOnItemTouchListener(sections)
             touchHelper =
                 ItemTouchHelper(QueueDragCallback(queueModel)).also {
                     it.attachToRecyclerView(this)
@@ -119,8 +137,17 @@ class QueueFragment : ViewBindingFragment<FragmentQueueBinding>(), EditClickList
     private fun updateQueue(queue: List<Song>, index: Int, isPlaying: Boolean) {
         val binding = requireBinding()
 
-        queueAdapter.update(queue, queueModel.queueInstructions.consume())
+        val instructions = queueModel.queueInstructions.consume()
+        queueAdapter.update(
+            queue,
+            if (instructions != null && !instructions.matches(queueAdapter.currentList, queue)) {
+                org.oxycblt.auxio.list.adapter.UpdateInstructions.Replace(0)
+            } else {
+                instructions
+            },
+        )
         queueAdapter.setPosition(index, isPlaying)
+        binding.queueRecycler.invalidateItemDecorations()
 
         // If requested, scroll to a new item (occurs when the index moves)
         val scrollTo = queueModel.scrollTo.consume()

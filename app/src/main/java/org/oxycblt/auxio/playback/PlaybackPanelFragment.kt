@@ -39,6 +39,7 @@ import androidx.dynamicanimation.animation.SpringForce
 import androidx.fragment.app.activityViewModels
 import androidx.fragment.app.viewModels
 import androidx.recyclerview.widget.RecyclerView
+import org.oxycblt.auxio.playback.ui.swiper.CoverViewHolder
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.shape.RelativeCornerSize
@@ -51,6 +52,7 @@ import org.oxycblt.auxio.databinding.FragmentPlaybackPanelBinding
 import org.oxycblt.auxio.detail.DetailViewModel
 import org.oxycblt.auxio.list.ListViewModel
 import org.oxycblt.auxio.list.adapter.UpdateInstructions
+import org.oxycblt.auxio.list.adapter.matches
 import org.oxycblt.auxio.music.MusicViewModel
 import org.oxycblt.auxio.music.resolve
 import org.oxycblt.auxio.music.resolveNames
@@ -113,6 +115,8 @@ class PlaybackPanelFragment :
     @Inject lateinit var sleepTimer: SleepTimer
     @Inject lateinit var songFade: SongFade
     private var userAwarePagerCallback: UserAwarePagerCallback? = null
+    /** Extra bottom padding that keeps the lowest controls above the queue strip on this phone. */
+    private var extraBottom = 0
 
     override fun onCreateBinding(inflater: LayoutInflater): FragmentPlaybackPanelBinding {
         // Pop style on tall phones: the Walkman screen, with its own dark palette.
@@ -137,8 +141,49 @@ class PlaybackPanelFragment :
         // --- UI SETUP ---
         binding.root.setOnApplyWindowInsetsListener { view, insets ->
             val bars = insets.systemBarInsetsCompat
-            view.updatePadding(bottom = bars.bottom)
+            view.updatePadding(bottom = bars.bottom + extraBottom)
             insets
+        }
+        // Whatever the phone's bars and font, keep the lowest controls above the queue strip.
+        val panelRoot = binding.root
+        panelRoot.viewTreeObserver.addOnGlobalLayoutListener(
+            object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    if (!panelRoot.isShown || panelRoot.height == 0) return
+                    val queue =
+                        activity?.findViewById<android.view.View>(R.id.queue_sheet) ?: return
+                    val lowest: android.view.View =
+                        (binding.playbackActions as android.view.View?)?.takeIf {
+                            it.visibility == android.view.View.VISIBLE
+                        } ?: (binding.playbackControlsContainer as android.view.View?) ?: return
+                    val d = resources.displayMetrics.density
+                    val rootAt = IntArray(2)
+                    val queueAt = IntArray(2)
+                    val lowAt = IntArray(2)
+                    panelRoot.getLocationOnScreen(rootAt)
+                    queue.getLocationOnScreen(queueAt)
+                    lowest.getLocationOnScreen(lowAt)
+                    // Only while the player is fully open (not sliding) and the strip sits at its bottom.
+                    val screen = resources.displayMetrics.heightPixels
+                    if (rootAt[1] < -2 || rootAt[1] + panelRoot.height > screen + 2) return
+                    if (queueAt[1] < rootAt[1] + panelRoot.height * 0.6f) return
+                    val overlap = lowAt[1] + lowest.height + (8 * d).toInt() - queueAt[1]
+                    if (overlap > 0 && overlap < panelRoot.height / 2) {
+                        extraBottom += overlap
+                        panelRoot.updatePadding(bottom = panelRoot.paddingBottom + overlap)
+                    }
+                }
+            }
+        )
+        if (uiSettings.style == AppStyle.VINYL) {
+            // The plinth reaches 24dp past the cover: give the cover room so it never leaves the screen.
+            binding.playbackPager?.let { pager ->
+                (pager.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+                    val m = (28 * resources.displayMetrics.density).toInt()
+                    lp.setMargins(m, m, m, m)
+                    pager.layoutParams = lp
+                }
+            }
         }
 
         binding.playbackToolbar.apply {
@@ -558,12 +603,8 @@ class PlaybackPanelFragment :
         // just rebuild it.
         val update = command?.update
         val incrementalMismatch =
-            when (update) {
-                is UpdateInstructions.Add -> queue.queue.size != oldSize + update.size
-                is UpdateInstructions.Remove -> queue.queue.size != oldSize - update.size
-                is UpdateInstructions.Move -> queue.queue.size != oldSize
-                else -> false
-            }
+            update != null &&
+                !update.matches(coverPagerAdapter.currentList, queue.queue)
         val misaligned =
             update == null &&
                 (oldSize != queue.queue.size ||
@@ -593,8 +634,13 @@ class PlaybackPanelFragment :
         }
 
         if (command.update != null) {
-            // queue needs to be updated.
-            coverPagerAdapter.update(queue.queue, command.update)
+            // The carousel only holds a few covers: it is rebuilt every time instead of patched,
+            // a patched one sometimes kept the covers of the old positions.
+            coverPagerAdapter.update(queue.queue, UpdateInstructions.Replace(0))
+            if (command.scroll == null) {
+                binding.playbackPager.setCurrentItem(queue.index, false)
+            }
+            binding.playbackPager.post { refreshStaleCovers() }
         }
 
         if (command.scroll != null) {
@@ -610,6 +656,20 @@ class PlaybackPanelFragment :
                 binding.playbackPager.smoothScrollByPageTo(command.scroll)
             } else {
                 binding.playbackPager.setCurrentItem(command.scroll, false)
+            }
+        }
+    }
+
+    /** Redraws any visible cover page that does not show the song it should. */
+    private fun refreshStaleCovers() {
+        val pager = binding?.playbackPager ?: return
+        val rv = pager.getChildAt(0) as? RecyclerView ?: return
+        for (i in 0 until rv.childCount) {
+            val holder = rv.findContainingViewHolder(rv.getChildAt(i)) as? CoverViewHolder ?: continue
+            val pos = holder.bindingAdapterPosition
+            val want = coverPagerAdapter.currentList.getOrNull(pos) ?: continue
+            if (holder.boundUid != want.uid) {
+                coverPagerAdapter.notifyItemChanged(pos)
             }
         }
     }

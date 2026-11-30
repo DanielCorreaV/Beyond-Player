@@ -96,11 +96,40 @@ class SongMenuDialogFragment : MenuDialogFragment<Menu.ForSong>() {
                     )
                     .show()
             }
+            R.id.action_device_delete -> {
+                val act = requireActivity()
+                val model = musicModel
+                val song = menu.song
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+                    .setTitle("¿Eliminar del dispositivo?")
+                    .setMessage(
+                        "«" + song.name.resolve(act) + "» se borrará de tu teléfono. No se puede deshacer."
+                    )
+                    .setPositiveButton("Eliminar") { _, _ ->
+                        model.deleteFromDevice(song) { ok, sender ->
+                            if (!ok && sender != null) {
+                                // Android asks the user to allow deleting a file this app did not create.
+                                act.startIntentSenderForResult(sender, 0xDE1, null, 0, 0, 0)
+                            } else {
+                                android.widget.Toast
+                                    .makeText(
+                                        act,
+                                        if (ok) "Canción eliminada." else "No se pudo eliminar el archivo.",
+                                        android.widget.Toast.LENGTH_LONG,
+                                    )
+                                    .show()
+                            }
+                        }
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
             R.id.action_yt_delete -> {
                 val ctx = requireContext()
                 val song = menu.song
+                val model = musicModel
                 val run = { keep: Boolean ->
-                    musicModel.deleteDownload(song, keep) { ok ->
+                    model.deleteDownload(song, keep) { ok ->
                         android.widget.Toast
                             .makeText(
                                 ctx,

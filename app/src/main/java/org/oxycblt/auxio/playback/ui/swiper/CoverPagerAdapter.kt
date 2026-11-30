@@ -54,6 +54,9 @@ class CoverPagerAdapter(private val listener: StepperOverlay.Listener) :
  */
 class CoverViewHolder private constructor(private val binding: ItemCoverBinding) :
     RecyclerView.ViewHolder(binding.root) {
+    /** The uid of the song this holder was last bound to, to catch a stale cover. */
+    var boundUid: Any? = null
+
     /**
      * Bind new data to this instance.
      *
@@ -61,6 +64,7 @@ class CoverViewHolder private constructor(private val binding: ItemCoverBinding)
      * @param listener An [StepperOverlay.Listener] to bind fast seek interactions to.
      */
     fun bind(song: Song, listener: StepperOverlay.Listener, stepperEnabled: Boolean = true) {
+        boundUid = song.uid
         binding.cover.bind(song)
         binding.coverFastSeekOverlay.listener = if (stepperEnabled) listener else null
         binding.coverFastSeekOverlay.visibility = if (stepperEnabled) View.VISIBLE else View.GONE
