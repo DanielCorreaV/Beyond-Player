@@ -243,13 +243,33 @@ class PlaylistPickerSheet : BackportBottomSheetDialogFragment() {
                 addView(bring, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
         refresh()
-        return LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            minimumHeight = (resources.displayMetrics.heightPixels * 0.8f).toInt()
-            addView(head)
-            addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(foot)
+        val root =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                minimumHeight = (resources.displayMetrics.heightPixels * 0.9f).toInt()
+                addView(head)
+                addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                addView(foot)
+            }
+        // The big button always sits above the system buttons / gesture bar.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+            foot.setPadding(pad, (8 * d).toInt(), pad, pad + maxOf(bars.bottom, ime.bottom))
+            insets
         }
+        return root
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Open fully: the button at the bottom must be visible without dragging the sheet up.
+        (dialog as? com.google.android.material.bottomsheet.BackportBottomSheetDialog)
+            ?.behavior
+            ?.let { b ->
+                b.setSkipCollapsed(true)
+                b.setState(com.google.android.material.bottomsheet.BackportBottomSheetBehavior.STATE_EXPANDED)
+            }
     }
 
     companion object {

@@ -88,6 +88,7 @@ class OnboardingDialog : DialogFragment() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
+        dialog?.window?.edgeToEdge(colorOf(MR.attr.colorSurface))
     }
 
     override fun onResume() {
@@ -337,6 +338,36 @@ class OnboardingDialog : DialogFragment() {
         return box
     }
 
+    /** An optional picture from res/drawable-nodpi, or null when it was not supplied. */
+    private fun slot(name: String, maxHeightDp: Int): ImageView? {
+        val id = resources.getIdentifier(name, "drawable", requireContext().packageName)
+        if (id == 0) return null
+        return ImageView(requireContext()).apply {
+            setImageResource(id)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            maxHeight = dp(maxHeightDp)
+        }
+    }
+
+    /** Up to three optional pictures side by side: [prefix], [prefix]_b, [prefix]_c. */
+    private fun slots(prefix: String, maxHeightDp: Int): View? {
+        val views = listOf(prefix, prefix + "_b", prefix + "_c").mapNotNull { slot(it, maxHeightDp) }
+        if (views.isEmpty()) return null
+        if (views.size == 1) return views[0]
+        return LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            views.forEachIndexed { i, v ->
+                addView(
+                    v,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (i > 0) marginStart = dp(8)
+                    },
+                )
+            }
+        }
+    }
+
     private fun updateDots() {
         val row = dots ?: return
         row.removeAllViews()
@@ -412,7 +443,9 @@ class OnboardingDialog : DialogFragment() {
                                 chosenStyle = style.value
                                 render()
                             }
-                        c.addView(text(emoji, titleSmall, onSurface))
+                        c.addView(
+                            slot("onboarding_style_${style.value}", 112) ?: text(emoji, titleSmall, onSurface)
+                        )
                         c.addView(text(getString(style.nameRes), titleSmall, onSurface), lp(top = 4))
                         c.addView(text(blurb, bodyMid, variant), lp(top = 2))
                         line.addView(
@@ -476,6 +509,7 @@ class OnboardingDialog : DialogFragment() {
             }
             2 -> {
                 head(2, "🎧", "Lo básico", null)
+                var tipIndex = 0
                 fun tip(emoji: String, title: String, why: String) {
                     val c = card()
                     val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -485,6 +519,7 @@ class OnboardingDialog : DialogFragment() {
                     words.addView(text(why, bodyMid, variant), lp(top = 2))
                     line.addView(words, lp(weight = 1f).apply { marginStart = dp(14) })
                     c.addView(line)
+                    slots("onboarding_tip_${tipIndex++}", 260)?.let { c.addView(it, lp(top = 10)) }
                     body.addView(c, lp(top = 10))
                 }
                 tip(
