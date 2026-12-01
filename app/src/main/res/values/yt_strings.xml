@@ -81,4 +81,16 @@
     <string name="lbl_queue_next_from">Siguiente de %1$s</string>
     <string name="lbl_queue_next_plain">Después</string>
     <string name="lbl_queue_clear">Borrar</string>
+    <string name="lbl_ytm_play_next">Reproducir siguiente</string>
+    <string name="lbl_ytm_queue">Añadir a la cola</string>
+    <string name="lbl_ytm_playlist">Añadir a una lista</string>
+    <string name="lbl_ytm_artist">Ver artista</string>
+    <string name="lbl_ytm_save">Guardar en la biblioteca</string>
+    <string name="lbl_ytm_will_play_next">Sonará a continuación</string>
+    <string name="lbl_ytm_queued">Añadida a la cola</string>
+    <string name="fmt_ytm_saved">%s guardada en la biblioteca</string>
+    <string name="lbl_ytm_only">YT Music</string>
+    <string name="lbl_ytm_recent">Búsquedas recientes</string>
+    <string name="lbl_ytm_no_results">No hay resultados</string>
+    <string name="lbl_ytm_artist_row">Artista</string>
 </resources>

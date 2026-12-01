@@ -262,6 +262,28 @@ constructor(
 
     /** Rebuild from the saved cache (fast); a full scan only when there is no cache yet. */
 
+    /** Saves a cloud song to the library (not only staged) and hands over the library song once it exists. */
+    fun saveYouTubeSong(track: YtTrack, onReady: (Song) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val full =
+                if (track.durationSec >= 0) track
+                else track.copy(durationSec = YtStreamResolver.durationOf(track.videoId).coerceAtLeast(0))
+            YtLibrary.add(full)
+            YtLibrary.adoptCover(appContext, full)
+            YtLibrary.ensureCovers(appContext)
+            refreshYouTubeLibrary()
+            // The library is rebuilt in the background: wait a few seconds for the song to show up.
+            var song = findYouTubeSong(track.videoId)
+            var tries = 0
+            while (song == null && tries < 20) {
+                delay(300)
+                song = findYouTubeSong(track.videoId)
+                tries++
+            }
+            if (song != null) withContext(Dispatchers.Main) { onReady(song) }
+        }
+    }
+
     private suspend fun refreshYouTubeLibrary() {
         if (!musicRepository.refreshFromCache()) musicRepository.requestIndex(true)
     }

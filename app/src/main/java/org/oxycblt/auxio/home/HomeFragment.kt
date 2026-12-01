@@ -107,6 +107,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
     private var pendingImportTarget: Playlist? = null
     /** The page of the pager the user was on, to go back to it when Home comes back. */
     private var lastPage = 3
+    private var pageRestored = false
     private var childTiming = false
 
 
@@ -200,6 +201,14 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                 object : ViewPager2.OnPageChangeCallback() {
                     override fun onPageSelected(position: Int) {
                         lastPage = position
+                        if (pageRestored) {
+                            try {
+                                requireContext().getSharedPreferences("beyond_ui", 0).edit()
+                                    .putInt("home_page", position).apply()
+                            } catch (e: Exception) {
+                                // Not remembered this time.
+                            }
+                        }
                         if (position < 3) {
                             // Explore, Account and Favorites are not music tabs: only their scroll view matters.
                             requireBinding().homeAppbar.liftOnScrollTargetViewId =
@@ -955,7 +964,16 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
     private fun setupPager(binding: FragmentHomeBinding) {
         binding.homePager.adapter =
             HomePagerAdapter(homeModel.currentTabTypes, childFragmentManager, viewLifecycleOwner)
-        // Pages 0 and 1 are Explore and Account: the app opens on the first music tab after them.
+        // The app opens on the tab it was left on (the first music tab the very first time).
+        if (!pageRestored) {
+            lastPage =
+                try {
+                    requireContext().getSharedPreferences("beyond_ui", 0).getInt("home_page", 3)
+                } catch (e: Exception) {
+                    3
+                }
+            pageRestored = true
+        }
         binding.homePager.setCurrentItem(
             lastPage.coerceIn(0, (binding.homePager.adapter?.itemCount ?: 1) - 1),
             false,

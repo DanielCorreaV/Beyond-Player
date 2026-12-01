@@ -490,6 +490,17 @@ internal class TrackAdapter(
                     },
                 )
                 addView(time)
+                addView(
+                    TextView(context).apply {
+                        text = "\u22EE"
+                        textSize = 22f
+                        gravity = Gravity.CENTER
+                        setTextColor(variant)
+                        tag = "more"
+                        minWidth = (40 * d).toInt()
+                        minHeight = (40 * d).toInt()
+                    }
+                )
             }
         return Holder(root, image, title, artist, time)
     }
@@ -514,6 +525,10 @@ internal class TrackAdapter(
             }
         }
         holder.itemView.setOnClickListener { onTap(holder.bindingAdapterPosition) }
+        holder.itemView.findViewWithTag<View>("more")?.setOnClickListener { v ->
+            val host = androidx.fragment.app.FragmentManager.findFragment<androidx.fragment.app.Fragment>(v)
+            org.oxycblt.auxio.music.youtube.YtTrackMenu.show(host, v, t)
+        }
     }
 
     class Holder(

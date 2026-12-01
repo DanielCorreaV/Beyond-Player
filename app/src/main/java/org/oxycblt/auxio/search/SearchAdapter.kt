@@ -33,6 +33,10 @@ import org.oxycblt.auxio.list.recycler.DividerViewHolder
 import org.oxycblt.auxio.list.recycler.GenreViewHolder
 import org.oxycblt.auxio.list.recycler.PlaylistViewHolder
 import org.oxycblt.auxio.list.recycler.SongViewHolder
+import org.oxycblt.auxio.music.youtube.YtArtistItem
+import org.oxycblt.auxio.music.youtube.YtArtistViewHolder
+import org.oxycblt.auxio.music.youtube.YtArtistsRow
+import org.oxycblt.auxio.music.youtube.YtArtistsRowViewHolder
 import org.oxycblt.auxio.music.youtube.YtResultItem
 import org.oxycblt.auxio.music.youtube.YtResultViewHolder
 import org.oxycblt.auxio.music.youtube.YtStatusItem
@@ -60,6 +64,8 @@ class SearchAdapter(
     private val onYtClick: (YtTrack) -> Unit,
     private val onSuggestionClick: (String) -> Unit,
     private val onSuggestionFill: (String) -> Unit,
+    private val onYtMore: ((android.view.View, YtTrack) -> Unit)? = null,
+    private val onYtArtist: ((org.oxycblt.auxio.music.youtube.ExploreItem) -> Unit)? = null,
 ) :
     SelectionIndicatorAdapter<Item, RecyclerView.ViewHolder>(DIFF_CALLBACK) {
 
@@ -73,6 +79,8 @@ class SearchAdapter(
             is YtResultItem -> YtResultViewHolder.VIEW_TYPE
             is YtStatusItem -> YtStatusViewHolder.VIEW_TYPE
             is YtSuggestionItem -> YtSuggestionViewHolder.VIEW_TYPE
+            is YtArtistItem -> YtArtistViewHolder.VIEW_TYPE
+            is YtArtistsRow -> YtArtistsRowViewHolder.VIEW_TYPE
 
 
             is PlainDivider -> DividerViewHolder.VIEW_TYPE
@@ -92,6 +100,8 @@ class SearchAdapter(
             YtResultViewHolder.VIEW_TYPE -> YtResultViewHolder.from(parent)
             YtStatusViewHolder.VIEW_TYPE -> YtStatusViewHolder.from(parent)
             YtSuggestionViewHolder.VIEW_TYPE -> YtSuggestionViewHolder.from(parent)
+            YtArtistViewHolder.VIEW_TYPE -> YtArtistViewHolder.from(parent)
+            YtArtistsRowViewHolder.VIEW_TYPE -> YtArtistsRowViewHolder.from(parent)
 
 
             else -> error("Invalid item type $viewType")
@@ -105,10 +115,14 @@ class SearchAdapter(
             is Genre -> (holder as GenreViewHolder).bind(item, listener)
             is Playlist -> (holder as PlaylistViewHolder).bind(item, listener)
             is BasicHeader -> (holder as BasicHeaderViewHolder).bind(item)
-            is YtResultItem -> (holder as YtResultViewHolder).bind(item, onYtClick)
+            is YtResultItem -> (holder as YtResultViewHolder).bind(item, onYtClick, onYtMore)
             is YtStatusItem -> (holder as YtStatusViewHolder).bind(item)
             is YtSuggestionItem ->
                 (holder as YtSuggestionViewHolder).bind(item, onSuggestionClick, onSuggestionFill)
+            is YtArtistItem ->
+                (holder as YtArtistViewHolder).bind(item) { onYtArtist?.invoke(it) }
+            is YtArtistsRow ->
+                (holder as YtArtistsRowViewHolder).bind(item) { onYtArtist?.invoke(it) }
 
 
 
@@ -147,6 +161,10 @@ class SearchAdapter(
                         is YtStatusItem if newItem is YtStatusItem -> oldItem == newItem
 
                         is YtSuggestionItem if newItem is YtSuggestionItem -> oldItem == newItem
+
+                        is YtArtistItem if newItem is YtArtistItem -> oldItem == newItem
+
+                        is YtArtistsRow if newItem is YtArtistsRow -> oldItem == newItem
 
 
 

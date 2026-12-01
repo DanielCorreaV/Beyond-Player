@@ -51,10 +51,12 @@ data class ExploreSection(val title: String, val items: List<ExploreItem>, val c
 
 /** The four parts of the Explore page; each is one request, so they load side by side. */
 enum class ExploreGroup(val browseId: String, val maxSections: Int) {
-    NEW("FEmusic_new_releases_albums", 3),
-    MOODS("FEmusic_moods_and_genres", 4),
+    NEW("FEmusic_new_releases_albums", 5),
+    MOODS("FEmusic_moods_and_genres", 5),
     MIXES("FEmusic_home", 6),
-    CHARTS("FEmusic_charts", 4),
+    CHARTS("FEmusic_charts", 6),
+    TRENDING("FEmusic_explore", 5),
+    VIDEOS("FEmusic_new_releases_videos", 3),
 }
 
 /**

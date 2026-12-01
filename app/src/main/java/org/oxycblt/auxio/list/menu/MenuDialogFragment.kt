@@ -117,6 +117,10 @@ abstract class MenuDialogFragment<M : Menu> :
         // depend on the AndroidX Toolbar internal API and hope for the best.
         @SuppressLint("RestrictedApi") val builder = MenuBuilder(requireContext())
         SupportMenuInflater(requireContext()).inflate(casted.res, builder)
+        // A streaming song has no album on the phone: hide that entry.
+        if (casted is Menu.ForSong && casted.song.uri.scheme == "yt") {
+            builder.removeItem(org.oxycblt.auxio.R.id.action_album_details)
+        }
         // Streaming songs can be downloaded from their menu too.
         if (casted is Menu.ForSong && casted.song.uri.scheme == "yt") {
             builder

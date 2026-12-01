@@ -38,6 +38,9 @@ import org.oxycblt.auxio.util.showToast
 import org.oxycblt.musikr.Artist
 import org.oxycblt.musikr.Genre
 import org.oxycblt.musikr.Playlist
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.oxycblt.musikr.Song
 
 /**
@@ -68,6 +71,30 @@ class SongMenuDialogFragment : MenuDialogFragment<Menu.ForSong>() {
         binding.menuInfo.text = menu.song.artists.resolveNames(context)
     }
 
+    /** Opens the artist's YouTube Music page; the local artist when it cannot be found. */
+    private fun openYtArtist(song: Song) {
+        val activity = requireActivity()
+        val name = song.artists.firstOrNull()?.name?.resolve(activity)?.split(",", "&")?.first()?.trim().orEmpty()
+        activity.lifecycleScope.launch {
+            val found =
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        if (name.isEmpty()) null
+                        else org.oxycblt.auxio.music.youtube.YtArtistLookup.find(name)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+            if (found != null) {
+                org.oxycblt.auxio.home.YtCollectionSheet.open(activity.supportFragmentManager, found)
+            } else {
+                detailModel.showArtist(song)
+            }
+        }
+    }
+
     override fun onClick(item: MenuItem, menu: Menu.ForSong) {
         when (item.itemId) {
             R.id.action_play -> playbackModel.playExplicit(menu.song, menu.playWith)
@@ -81,7 +108,13 @@ class SongMenuDialogFragment : MenuDialogFragment<Menu.ForSong>() {
                 requireContext().showToast(R.string.lng_queue_added)
             }
             R.id.action_playlist_add -> musicModel.addToPlaylist(menu.song)
-            R.id.action_artist_details -> detailModel.showArtist(menu.song)
+            R.id.action_artist_details -> {
+                if (menu.song.uri.scheme == "yt") {
+                    openYtArtist(menu.song)
+                } else {
+                    detailModel.showArtist(menu.song)
+                }
+            }
             R.id.action_album_details -> detailModel.showAlbum(menu.song.album)
             R.id.action_share -> requireContext().share(menu.song)
             R.id.action_detail -> detailModel.showSong(menu.song)

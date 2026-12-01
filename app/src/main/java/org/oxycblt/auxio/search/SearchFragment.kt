@@ -87,7 +87,7 @@ class SearchFragment : ListFragment<Music, FragmentSearchBinding>() {
     override val listModel: ListViewModel by activityViewModels()
     override val playbackModel: PlaybackViewModel by activityViewModels()
     override val musicModel: MusicViewModel by activityViewModels()
-    private val searchAdapter = SearchAdapter(this, ::onYtResultClick, ::onSuggestionClick, ::onSuggestionFill)
+    private val searchAdapter = SearchAdapter(this, ::onYtResultClick, ::onSuggestionClick, ::onSuggestionFill, ::onYtMore, ::onYtArtist)
 
     private var lastLocalPart: List<Item> = emptyList()
     private var getContentLauncher: ActivityResultLauncher<String>? = null
@@ -200,8 +200,38 @@ class SearchFragment : ListFragment<Music, FragmentSearchBinding>() {
         binding.searchFilterArtists.isChecked = MusicType.ARTISTS in filters
         binding.searchFilterGenres.isChecked = MusicType.GENRES in filters
         binding.searchFilterPlaylists.isChecked = MusicType.PLAYLISTS in filters
+        val ytChip =
+            com.google.android.material.chip.Chip(binding.searchFilters.context).apply {
+                id = android.view.View.generateViewId()
+                setChipDrawable(
+                    com.google.android.material.chip.ChipDrawable.createFromAttributes(
+                        context,
+                        null,
+                        0,
+                        com.google.android.material.R.style.Widget_Material3_Chip_Filter,
+                    )
+                )
+                text = getString(R.string.lbl_ytm_only)
+                isCheckable = true
+                isChecked = searchModel.ytOnly
+            }
+        binding.searchFilters.addView(ytChip, 0)
+        var ytGuard = false
         binding.searchFilters.apply {
-            setOnCheckedStateChangeListener { _, ids ->
+            setOnCheckedStateChangeListener { group, ids ->
+                if (ytGuard) return@setOnCheckedStateChangeListener
+                val others = ids.filter { it != ytChip.id }
+                if (ytChip.isChecked && others.isNotEmpty()) {
+                    ytGuard = true
+                    if (searchModel.ytOnly) {
+                        // It was on and a phone filter was picked: that one wins.
+                        ytChip.isChecked = false
+                    } else {
+                        // YT Music was just picked: it replaces the other filters.
+                        others.forEach { group.findViewById<com.google.android.material.chip.Chip>(it)?.isChecked = false }
+                    }
+                    ytGuard = false
+                }
                 val filters =
                     ids.mapNotNullTo(mutableSetOf()) {
                         when (it) {
@@ -213,7 +243,13 @@ class SearchFragment : ListFragment<Music, FragmentSearchBinding>() {
                             else -> null
                         }
                     }
-                searchModel.updateFilters(filters)
+                val now = mutableSetOf<MusicType>()
+                if (binding.searchFilterSongs.isChecked) now.add(MusicType.SONGS)
+                if (binding.searchFilterAlbums.isChecked) now.add(MusicType.ALBUMS)
+                if (binding.searchFilterArtists.isChecked) now.add(MusicType.ARTISTS)
+                if (binding.searchFilterGenres.isChecked) now.add(MusicType.GENRES)
+                if (binding.searchFilterPlaylists.isChecked) now.add(MusicType.PLAYLISTS)
+                searchModel.updateFilters(now, ytChip.isChecked)
             }
         }
 
@@ -244,7 +280,9 @@ class SearchFragment : ListFragment<Music, FragmentSearchBinding>() {
                 item is PlainDivider ||
                     item is PlainHeader ||
                     item is org.oxycblt.auxio.music.youtube.YtStatusItem ||
-                    item is org.oxycblt.auxio.music.youtube.YtSuggestionItem
+                    item is org.oxycblt.auxio.music.youtube.YtSuggestionItem ||
+                    item is org.oxycblt.auxio.music.youtube.YtArtistsRow
+
 
             }
         }
@@ -273,6 +311,7 @@ class SearchFragment : ListFragment<Music, FragmentSearchBinding>() {
     }
 
     override fun onRealClick(item: Music) {
+        searchModel.rememberQuery()
         hideKeyboard()
 
         when (item) {
@@ -304,6 +343,7 @@ class SearchFragment : ListFragment<Music, FragmentSearchBinding>() {
     /** Tapping a suggestion fills the search box with it and shows its results. */
 
     private fun onSuggestionClick(text: String) {
+        searchModel.rememberQuery(text)
         val edit = requireBinding().searchEditText
         edit.setText(text)
         edit.setSelection(text.length)
@@ -313,6 +353,7 @@ class SearchFragment : ListFragment<Music, FragmentSearchBinding>() {
     /** Tapping a YouTube result adds it to the library and plays it by streaming. */
 
     private fun onYtResultClick(track: YtTrack) {
+        searchModel.rememberQuery()
         hideKeyboard()
 
         val play = playbackModel
@@ -326,6 +367,18 @@ class SearchFragment : ListFragment<Music, FragmentSearchBinding>() {
                 musicModel.queueYouTubeSongs(following) { next -> play.addToQueue(next) }
             }
         }
+    }
+
+    /** Tapping an artist found online opens its YouTube Music page. */
+    private fun onYtArtist(artist: org.oxycblt.auxio.music.youtube.ExploreItem) {
+        hideKeyboard()
+        searchModel.rememberQuery()
+        org.oxycblt.auxio.home.YtCollectionSheet.open(childFragmentManager, artist)
+    }
+
+    /** The three dots of a YouTube result. */
+    private fun onYtMore(anchor: android.view.View, track: YtTrack) {
+        org.oxycblt.auxio.music.youtube.YtTrackMenu.show(this, anchor, track)
     }
 
     /** The YouTube results shown after [track], in order (at most 9). */

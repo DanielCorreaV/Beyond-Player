@@ -34,6 +34,7 @@ import org.oxycblt.auxio.R
 import org.oxycblt.auxio.list.BasicHeader
 import org.oxycblt.auxio.list.Item
 import org.oxycblt.auxio.list.PlainDivider
+import org.oxycblt.auxio.list.PlainHeader
 import org.oxycblt.auxio.list.sort.Sort
 import org.oxycblt.auxio.music.MusicRepository
 import org.oxycblt.auxio.music.MusicType
@@ -79,6 +80,8 @@ constructor(
     private var currentYtJob: Job? = null
     /** The query whose YouTube search failed (no connection...), so the screen can say so. */
     private var ytFailed: String? = null
+    private val ytArtists =
+        java.util.concurrent.ConcurrentHashMap<String, List<org.oxycblt.auxio.music.youtube.ExploreItem>>()
     private val ytInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     /** The results without the suggestion rows; those are put on top when published. */
     private var baseResults: List<Item> = emptyList()
@@ -155,8 +158,12 @@ constructor(
 
 
         val library = musicRepository.library
-        if (query.isNullOrEmpty() && library != null && suggestionsAllowed()) {
-            searchResults.value = suggestions(library.songs)
+        if (query.isNullOrEmpty()) {
+            // Nothing typed: recent searches first, then what is usually suggested.
+            val base =
+                if (library != null) suggestions(library.songs)
+                else emptyList()
+            searchResults.value = recentItems() + base
             return
         }
 
@@ -172,7 +179,7 @@ constructor(
             viewModelScope.launch(Dispatchers.Default) {
                 val local = searchImpl(library, query).also { yield() }
                 val localSongs = lastLocalSongs
-                publish(local)
+                publish(local, settled = !youTubeEnabled(query))
 
                 // Local first; YouTube is searched after, in parallel with the user reading.
                 searchYouTube(query, local, localSongs)
@@ -221,9 +228,20 @@ constructor(
     }
 
     /** Publishes [base] with the related searches (if any) on top. */
-    private fun publish(base: List<Item>) {
-        baseResults = base
-        searchResults.value = withSuggestions(base)
+    private fun publish(base: List<Item>, settled: Boolean = true) {
+        // Nothing found anywhere: say so and keep the screen useful with the most played songs.
+        val empty = base.none { it is org.oxycblt.musikr.Music || it is YtResultItem }
+        val full =
+            if (settled && empty && !lastQuery.isNullOrEmpty()) {
+                val songs = musicRepository.library?.songs
+                base +
+                    listOf<Item>(BasicHeader(R.string.lbl_ytm_no_results)) +
+                    (if (songs != null) suggestions(songs) else emptyList())
+            } else {
+                base
+            }
+        baseResults = full
+        searchResults.value = withSuggestions(full)
     }
 
     private fun withSuggestions(base: List<Item>): List<Item> {
@@ -328,6 +346,7 @@ constructor(
 
     private fun suggestionsAllowed(): Boolean {
         val filters = searchSettings.filters
+        if (searchSettings.ytOnly) return false
         return filters.isEmpty() || MusicType.SONGS in filters
     }
 
@@ -349,8 +368,18 @@ constructor(
         val filters = searchSettings.filters
         return YtLibrary.searchEnabled() &&
             query.length >= YT_MIN_CHARS &&
-            (filters.isEmpty() || MusicType.SONGS in filters)
+            (searchSettings.ytOnly || filters.isEmpty() || MusicType.SONGS in filters || MusicType.ARTISTS in filters)
 
+    }
+
+    private fun ytSongsWanted(): Boolean {
+        val filters = searchSettings.filters
+        return searchSettings.ytOnly || filters.isEmpty() || MusicType.SONGS in filters
+    }
+
+    private fun ytArtistsWanted(): Boolean {
+        val filters = searchSettings.filters
+        return searchSettings.ytOnly || filters.isEmpty() || MusicType.ARTISTS in filters
     }
 
     /** Called with every new local result: show what YouTube results are known, ask for the rest. */
@@ -367,18 +396,22 @@ constructor(
     private fun publishYouTube() {
         val query = lastQuery ?: return
         if (currentLocalQuery != query || !youTubeEnabled(query)) return
-        val tracks = ytResults[query] ?: ytCache?.let { relevantTo(query, it) }.orEmpty()
+        val tracks =
+            if (ytSongsWanted()) ytResults[query] ?: ytCache?.let { relevantTo(query, it) }.orEmpty()
+            else emptyList()
         val shown = withoutLocal(tracks, currentSongs)
+        val artists = if (ytArtistsWanted()) ytArtists[query].orEmpty() else emptyList()
         val loading = !ytResults.containsKey(query) && ytFailed != query
         publish(
             when {
 
-                shown.isNotEmpty() -> withYouTube(currentLocal, shown)
+                shown.isNotEmpty() || artists.isNotEmpty() -> withYouTube(currentLocal, shown, null, artists)
                 loading -> withYouTube(currentLocal, emptyList(), YtStatusItem(failed = false))
                 ytFailed == query ->
                     withYouTube(currentLocal, emptyList(), YtStatusItem(failed = true))
                 else -> currentLocal
-            }
+            },
+            settled = !(loading && shown.isEmpty()),
         )
 
 
@@ -408,6 +441,25 @@ constructor(
                 delay(YT_SETTLE_MS)
                 // Typed on during the pause: the newer text is the next one this loop receives.
                 if (ytWanted.value != query) return@collect
+                // Artists of the internet, in parallel with the songs.
+                if (ytArtistsWanted() && !ytArtists.containsKey(query)) {
+                    launch {
+                        val found =
+                            runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        org.oxycblt.auxio.music.youtube.YtExplore.searchArtists(query)
+                                    }
+                                }
+                                .getOrNull()
+                                ?.flatMap { it.items }
+                                ?.filter { it.kind == org.oxycblt.auxio.music.youtube.ExploreKind.ARTIST }
+                                ?.take(3)
+                                .orEmpty()
+                        if (ytArtists.size > 30) ytArtists.clear()
+                        ytArtists[query] = found
+                        publishYouTube()
+                    }
+                }
                 if (ytResults.containsKey(query)) {
                     publishYouTube()
                     return@collect
@@ -451,12 +503,26 @@ constructor(
         local: List<Item>,
         remote: List<YtTrack>,
         status: YtStatusItem? = null,
+        artists: List<org.oxycblt.auxio.music.youtube.ExploreItem> = emptyList(),
     ): List<Item> = buildList {
 
+        if (searchSettings.ytOnly) {
+            // "YT Music" chip: YouTube first, the phone's results under it.
+            add(YT_HEADER)
+            status?.let { add(it) }
+            if (artists.isNotEmpty()) add(org.oxycblt.auxio.music.youtube.YtArtistsRow(artists))
+            remote.forEach { add(YtResultItem(it)) }
+            if (local.isNotEmpty()) {
+                add(PlainDivider(local.firstOrNull() as? PlainHeader))
+                addAll(local)
+            }
+            return@buildList
+        }
         addAll(local)
         if (local.isNotEmpty()) add(PlainDivider(YT_HEADER))
         add(YT_HEADER)
         status?.let { add(it) }
+        if (artists.isNotEmpty()) add(org.oxycblt.auxio.music.youtube.YtArtistsRow(artists))
         remote.forEach { add(YtResultItem(it)) }
 
     }
@@ -482,6 +548,31 @@ constructor(
      *
      * @param filters The new filters to use.
      */
+    val ytOnly: Boolean
+        get() = searchSettings.ytOnly
+
+    private fun recentItems(): List<Item> {
+        val recent = searchSettings.recents
+        if (recent.isEmpty()) return emptyList()
+        return listOf<Item>(BasicHeader(R.string.lbl_ytm_recent)) +
+            recent.map { org.oxycblt.auxio.music.youtube.YtSuggestionItem(it) }
+    }
+
+    /** Remembers [text] (default: what is typed now) as the newest recent search. */
+    fun rememberQuery(text: String? = lastQuery) {
+        val q = text?.trim().orEmpty()
+        if (q.length < 2) return
+        searchSettings.recents =
+            (listOf(q) + searchSettings.recents.filterNot { it.equals(q, ignoreCase = true) }).take(10)
+    }
+
+    /** Same as above, also setting the "YT Music only" switch. */
+    fun updateFilters(filters: Set<MusicType>, ytOnly: Boolean) {
+        searchSettings.ytOnly = ytOnly
+        searchSettings.filters = filters
+        search(lastQuery)
+    }
+
     fun updateFilters(filters: Set<MusicType>) {
         searchSettings.filters = filters
         search(lastQuery)

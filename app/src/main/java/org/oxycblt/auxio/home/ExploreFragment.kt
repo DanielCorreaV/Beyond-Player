@@ -110,7 +110,16 @@ class ExploreFragment : Fragment() {
 
     private fun load() {
         YtSession.restore(requireContext())
-        val groups = ExploreGroup.values().filter { it != ExploreGroup.MIXES }
+        val groups =
+            buildList {
+                // With no account the home feed is generic: shown here. With one it is the Account tab.
+                if (!org.oxycblt.auxio.music.youtube.YtSession.loggedIn.value) add(ExploreGroup.MIXES)
+                add(ExploreGroup.NEW)
+                add(ExploreGroup.TRENDING)
+                add(ExploreGroup.CHARTS)
+                add(ExploreGroup.VIDEOS)
+                add(ExploreGroup.MOODS)
+            }
         val slots = arrayOfNulls<List<ExploreSection>>(groups.size)
         var pending = groups.size
         // Everything kept from a moment ago: shown at once, nothing asked.
@@ -119,7 +128,7 @@ class ExploreFragment : Fragment() {
             rows?.submitList(
                 groups.indices.flatMap { i ->
                     kept[i].orEmpty().mapIndexed { n, s -> ExploreRow.Shelf("$i:$n:${s.title}", s) }
-                }
+                }.distinctBy { it.section.title.lowercase() }
             )
             return
         }
@@ -141,7 +150,7 @@ class ExploreFragment : Fragment() {
                 val shelves =
                     groups.indices.flatMap { i ->
                         slots[i].orEmpty().mapIndexed { n, s -> ExploreRow.Shelf("$i:$n:${s.title}", s) }
-                    }
+                    }.distinctBy { it.section.title.lowercase() }
                 rows?.submitList(
                     when {
                         pending > 0 -> shelves + ExploreRow.Loading
@@ -449,6 +458,19 @@ internal class ExploreCardAdapter(private val onItem: (ExploreItem, List<Explore
         val item = items[position]
         holder.bind(item)
         holder.itemView.setOnClickListener { onItem(item, items) }
+        holder.itemView.setOnLongClickListener { v ->
+            val track = if (item.kind == ExploreKind.SONG) item.toTrack() else null
+            if (track == null) {
+                false
+            } else {
+                org.oxycblt.auxio.music.youtube.YtTrackMenu.show(
+                    androidx.fragment.app.FragmentManager.findFragment<androidx.fragment.app.Fragment>(v),
+                    v,
+                    track,
+                )
+                true
+            }
+        }
     }
 
     class Holder(

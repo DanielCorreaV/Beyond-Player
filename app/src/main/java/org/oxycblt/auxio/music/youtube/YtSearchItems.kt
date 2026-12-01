@@ -160,7 +160,7 @@ data class YtStatusItem(val failed: Boolean)
 
 /** True for everything that belongs to the YouTube part of the results (header, divider, rows). */
 fun isYtSearchItem(item: Any): Boolean =
-    item is YtResultItem || item is YtStatusItem || item is YtSuggestionItem || item == YT_HEADER || (item is PlainDivider && item.anchor == YT_HEADER)
+    item is YtResultItem || item is YtArtistItem || item is YtArtistsRow || item is YtStatusItem || item is YtSuggestionItem || item == YT_HEADER || (item is PlainDivider && item.anchor == YT_HEADER)
 
 /**
  * A row for a [YtResultItem]. It reuses the song row layout so it follows every style (Classic,
@@ -168,7 +168,7 @@ fun isYtSearchItem(item: Any): Boolean =
  */
 class YtResultViewHolder private constructor(private val binding: ItemSongBinding) :
     RecyclerView.ViewHolder(binding.root) {
-    fun bind(item: YtResultItem, onClick: (YtTrack) -> Unit) {
+    fun bind(item: YtResultItem, onClick: (YtTrack) -> Unit, onMore: ((View, YtTrack) -> Unit)? = null) {
         val context = binding.root.context
         val track = item.track
         binding.songName.text = track.title
@@ -185,7 +185,7 @@ class YtResultViewHolder private constructor(private val binding: ItemSongBindin
 
         // Tap plays it by streaming; the "more" button holds the download.
         binding.songMenu.visibility = View.VISIBLE
-        binding.songMenu.setOnClickListener { anchor ->
+        if (onMore != null) binding.songMenu.setOnClickListener { onMore(it, track) } else binding.songMenu.setOnClickListener { anchor ->
             android.widget.PopupMenu(context, anchor).apply {
                 menu.add(0, 1, 0, context.getString(R.string.lbl_yt_download))
                 setOnMenuItemClickListener {
@@ -230,6 +230,162 @@ class YtResultViewHolder private constructor(private val binding: ItemSongBindin
     }
 }
 
+
+/** The artists found online, shown together as one row of round photos. */
+data class YtArtistsRow(val items: List<ExploreItem>)
+
+/** The row for a [YtArtistsRow]: up to three round photos with the name under each, built in code. */
+class YtArtistsRowViewHolder private constructor(
+    root: android.widget.LinearLayout,
+    private val photos: List<android.widget.ImageView>,
+    private val names: List<android.widget.TextView>,
+    private val cells: List<View>,
+) : RecyclerView.ViewHolder(root) {
+    fun bind(row: YtArtistsRow, onClick: (ExploreItem) -> Unit) {
+        val context = itemView.context
+        for (i in cells.indices) {
+            val artist = row.items.getOrNull(i)
+            if (artist == null) {
+                cells[i].visibility = View.INVISIBLE
+                cells[i].setOnClickListener(null)
+                continue
+            }
+            cells[i].visibility = View.VISIBLE
+            names[i].text = artist.title
+            cells[i].setOnClickListener { onClick(artist) }
+            val photo = photos[i]
+            val url = artist.thumbnail
+            photo.tag = url
+            photo.setImageDrawable(null)
+            if (url.isNullOrBlank()) continue
+            val cached = YtCovers.cached(context, url)
+            if (cached != null) {
+                photo.setImageURI(android.net.Uri.fromFile(cached))
+            } else {
+                YtCovers.load(context, url) { file ->
+                    if (photo.tag == url) photo.setImageURI(android.net.Uri.fromFile(file))
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val VIEW_TYPE = 0xA0F4
+
+        fun from(parent: ViewGroup): YtArtistsRowViewHolder {
+            val context = parent.context
+            val d = context.resources.displayMetrics.density
+            val onSurface =
+                com.google.android.material.color.MaterialColors.getColor(
+                    parent,
+                    com.google.android.material.R.attr.colorOnSurface,
+                )
+            val root =
+                android.widget.LinearLayout(context).apply {
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    layoutParams =
+                        RecyclerView.LayoutParams(
+                            RecyclerView.LayoutParams.MATCH_PARENT,
+                            RecyclerView.LayoutParams.WRAP_CONTENT,
+                        )
+                    val h = (12 * d).toInt()
+                    val v = (8 * d).toInt()
+                    setPadding(h, v, h, v)
+                }
+            val photos = mutableListOf<android.widget.ImageView>()
+            val names = mutableListOf<android.widget.TextView>()
+            val cells = mutableListOf<View>()
+            repeat(3) {
+                val photo =
+                    android.widget.ImageView(context).apply {
+                        scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                        setBackgroundColor(android.graphics.Color.argb(40, 128, 128, 128))
+                        clipToOutline = true
+                        outlineProvider =
+                            object : android.view.ViewOutlineProvider() {
+                                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                                    outline.setOval(0, 0, view.width, view.height)
+                                }
+                            }
+                    }
+                val name =
+                    android.widget.TextView(context).apply {
+                        setTextAppearance(
+                            com.google.android.material.R.style.TextAppearance_Material3_BodyMedium
+                        )
+                        setTextColor(onSurface)
+                        gravity = android.view.Gravity.CENTER
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    }
+                val cell =
+                    android.widget.LinearLayout(context).apply {
+                        orientation = android.widget.LinearLayout.VERTICAL
+                        gravity = android.view.Gravity.CENTER_HORIZONTAL
+                        val p = (6 * d).toInt()
+                        setPadding(p, p, p, p)
+                        isClickable = true
+                        isFocusable = true
+                        val ripple = android.util.TypedValue()
+                        if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
+                            setBackgroundResource(ripple.resourceId)
+                        }
+                        addView(photo, android.widget.LinearLayout.LayoutParams((88 * d).toInt(), (88 * d).toInt()))
+                        addView(
+                            name,
+                            android.widget.LinearLayout.LayoutParams(
+                                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                                )
+                                .apply { topMargin = (6 * d).toInt() },
+                        )
+                    }
+                root.addView(cell, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                photos.add(photo)
+                names.add(name)
+                cells.add(cell)
+            }
+            return YtArtistsRowViewHolder(root, photos, names, cells)
+        }
+    }
+}
+
+/** An artist found on YouTube Music (not in the library). Tapping it opens its page. */
+data class YtArtistItem(val item: ExploreItem)
+
+/** A row for a [YtArtistItem]: same layout as a song row, the cover of the artist and its name. */
+class YtArtistViewHolder private constructor(private val binding: ItemSongBinding) :
+    RecyclerView.ViewHolder(binding.root) {
+    fun bind(item: YtArtistItem, onClick: (ExploreItem) -> Unit) {
+        val context = binding.root.context
+        val artist = item.item
+        binding.songName.text = artist.title
+        binding.songInfo.text = artist.subtitle.ifBlank { context.getString(R.string.lbl_ytm_artist_row) }
+        binding.songInfo.setCompoundDrawablesRelative(null, null, null, null)
+        binding.songMenu.visibility = View.GONE
+        binding.root.setOnClickListener { onClick(artist) }
+
+        val cover = binding.songAlbumCover
+        val url = artist.thumbnail
+        cover.tag = url
+        val file = url?.let { YtCovers.cached(context, it) }
+        cover.bindRemote(file, artist.title)
+        if (file == null && url != null) {
+            YtCovers.load(context, url) { loaded ->
+                if (cover.tag == url) cover.bindRemote(loaded, artist.title)
+            }
+        }
+    }
+
+    companion object {
+        const val VIEW_TYPE = 0xA0F3
+
+        fun from(parent: ViewGroup) =
+            YtArtistViewHolder(
+                ItemSongBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+            )
+    }
+}
 
 /** The row for a [YtStatusItem]: a small spinner and a line of text, built in code. */
 class YtStatusViewHolder private constructor(
