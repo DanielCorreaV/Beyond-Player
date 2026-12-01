@@ -251,33 +251,49 @@ class AccountFragment : Fragment() {
         // Kept from a moment ago: shown at once, nothing asked.
         YtExplore.peekPage("FEmusic_home", 40)?.takeIf { it.isNotEmpty() }?.let { kept ->
             shelves.submitList(
-                kept.take(12).mapIndexed { n, s -> ExploreRow.Shelf("home:$n:${s.title}", s) }
+                kept.take(30).mapIndexed { n, s -> ExploreRow.Shelf("home:$n:${s.title}", s) }
             )
             return
         }
         shelves.submitList(listOf(ExploreRow.Loading))
         job =
             viewLifecycleOwner.lifecycleScope.launch {
-                val sections =
-                    withContext(Dispatchers.IO) {
+                // The blocks come from the network thread through a channel and are shown here, one by one.
+                val acc = mutableListOf<org.oxycblt.auxio.music.youtube.ExploreSection>()
+                val channel =
+                    kotlinx.coroutines.channels.Channel<List<org.oxycblt.auxio.music.youtube.ExploreSection>>(
+                        kotlinx.coroutines.channels.Channel.UNLIMITED
+                    )
+                var error: Exception? = null
+                val producer =
+                    launch(Dispatchers.IO) {
                         try {
-                            YtExplore.page("FEmusic_home", dump, 40)
+                            YtExplore.feed("FEmusic_home", dump, 40, 5) { channel.trySend(it) }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             L.w("Account home failed: ${e.message}")
-                            null
+                            error = e
+                        } finally {
+                            channel.close()
                         }
                     }
+                fun show(loading: Boolean) {
+                    val rows =
+                        acc.distinctBy { it.title.lowercase() }.take(30).mapIndexed { n, s ->
+                            ExploreRow.Shelf("home:$n:${s.title}", s) as ExploreRow
+                        }
+                    shelves.submitList(if (loading) rows + ExploreRow.Loading else rows)
+                }
+                for (block in channel) {
+                    acc.addAll(block)
+                    show(true)
+                }
+                producer.join()
                 when {
-                    sections == null -> shelves.submitList(listOf(ExploreRow.Failed))
-                    sections.isEmpty() -> setContent(MessageAdapter(getString(R.string.lbl_yt_empty)))
-                    else ->
-                        shelves.submitList(
-                            sections.take(12).mapIndexed { n, s ->
-                                ExploreRow.Shelf("home:$n:${s.title}", s)
-                            }
-                        )
+                    acc.isEmpty() && error != null -> shelves.submitList(listOf(ExploreRow.Failed))
+                    acc.isEmpty() -> setContent(MessageAdapter(getString(R.string.lbl_yt_empty)))
+                    else -> show(false)
                 }
             }
     }

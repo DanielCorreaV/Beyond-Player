@@ -152,6 +152,72 @@ object YtExplore {
         return result
     }
 
+    /** The continuation token of a browse answer (where the next block of shelves is), or null. */
+    private fun continuationOf(node: Any?): String? {
+        when (node) {
+            is JSONObject -> {
+                node.optJSONObject("continuationItemRenderer")
+                    ?.optJSONObject("continuationEndpoint")
+                    ?.optJSONObject("continuationCommand")
+                    ?.optString("token")
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { return it }
+                node.optJSONObject("nextContinuationData")
+                    ?.optString("continuation")
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { return it }
+                val keys = node.keys()
+                while (keys.hasNext()) continuationOf(node.opt(keys.next()))?.let { return it }
+            }
+            is JSONArray -> for (i in 0 until node.length()) continuationOf(node.opt(i))?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * A page in blocks: [onBlock] gets the shelves of the page first and then of each continuation
+     * (up to [maxBlocks] blocks). Blocking; throws only when the first block fails. The whole is kept
+     * in memory like [page] does.
+     */
+    fun feed(
+        browseId: String,
+        dumpDir: File?,
+        maxItems: Int,
+        maxBlocks: Int,
+        onBlock: (List<ExploreSection>) -> Unit,
+    ) {
+        val all = mutableListOf<ExploreSection>()
+        val text = post(browseId)
+        if (dumpDir != null) {
+            runCatching {
+                dumpDir.mkdirs()
+                File(dumpDir, "page_" + browseId.lowercase() + ".json").writeText(text)
+            }
+        }
+        val first = JSONObject(text)
+        val firstSections = parse(first, maxItems)
+        all.addAll(firstSections)
+        onBlock(firstSections)
+        var token = continuationOf(first)
+        var block = 1
+        while (token != null && block < maxBlocks) {
+            val more =
+                try {
+                    JSONObject(postJson("browse", JSONObject().put("continuation", token)))
+                } catch (e: Exception) {
+                    break
+                }
+            val sections = parse(more, maxItems)
+            if (sections.isNotEmpty()) {
+                all.addAll(sections)
+                onBlock(sections)
+            }
+            token = continuationOf(more)
+            block++
+        }
+        pageCache[pageKey(browseId, maxItems)] = System.currentTimeMillis() to all
+    }
+
     /** Search results for [query], artists only (blocking). */
     fun searchArtists(query: String): List<ExploreSection> {
         val text =
