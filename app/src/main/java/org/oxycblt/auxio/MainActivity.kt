@@ -107,6 +107,38 @@ class MainActivity : AppCompatActivity() {
                 it.rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE
             }
         setupBackgroundImage()
+        org.oxycblt.auxio.playback.KeepAwake.init(this)
+        lifecycleScope.launch {
+            org.oxycblt.auxio.playback.KeepAwake.mode.collect { mode ->
+                if (mode == org.oxycblt.auxio.playback.KeepAwake.OFF) {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
+        val screenOff =
+            object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: android.content.Context?, intent: Intent?) {
+                    org.oxycblt.auxio.playback.KeepAwake.onScreenOff()
+                }
+            }
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            screenOff,
+            android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        lifecycle.addObserver(
+            object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) {
+                    try {
+                        unregisterReceiver(screenOff)
+                    } catch (e: Exception) {}
+                    if (isFinishing) org.oxycblt.auxio.playback.KeepAwake.onAppClosed()
+                }
+            }
+        )
         L.d("Activity created")
     }
 

@@ -287,6 +287,34 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
         gear.setOnClickListener {
             panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
+        val awakeButton =
+            android.widget.ImageButton(context).apply {
+                setImageResource(
+                    org.oxycblt.auxio.playback.KeepAwake.iconRes(
+                        org.oxycblt.auxio.playback.KeepAwake.mode.value
+                    )
+                )
+                setColorFilter(variant)
+                contentDescription = context.getString(R.string.lbl_keep_awake)
+                val tv = android.util.TypedValue()
+                context.theme.resolveAttribute(
+                    android.R.attr.selectableItemBackgroundBorderless,
+                    tv,
+                    true,
+                )
+                setBackgroundResource(tv.resourceId)
+                setOnClickListener {
+                    val mode = org.oxycblt.auxio.playback.KeepAwake.cycle(context)
+                    setImageResource(org.oxycblt.auxio.playback.KeepAwake.iconRes(mode))
+                    android.widget.Toast
+                        .makeText(
+                            context,
+                            org.oxycblt.auxio.playback.KeepAwake.messageRes(mode),
+                            android.widget.Toast.LENGTH_SHORT,
+                        )
+                        .show()
+                }
+            }
         val headerRow =
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -301,6 +329,7 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
                     },
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
                 )
+                addView(awakeButton, LinearLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt()))
                 addView(gear, LinearLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt()))
             }
         val credit =

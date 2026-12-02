@@ -9,4 +9,5 @@
     <item name="home_favorites_recycler" type="id" />
     <item name="action_yt_delete" type="id" />
     <item name="action_device_delete" type="id" />
+    <item name="action_keep_awake" type="id" />
 </resources>

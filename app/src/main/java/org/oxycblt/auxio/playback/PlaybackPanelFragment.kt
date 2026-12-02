@@ -195,6 +195,15 @@ class PlaybackPanelFragment :
                     .setIcon(R.drawable.ic_lyrics_24)
                     .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             }
+            if (menu.findItem(R.id.action_keep_awake) == null) {
+                menu.add(android.view.Menu.NONE, R.id.action_keep_awake, 1, R.string.lbl_keep_awake)
+                    .setIcon(
+                        org.oxycblt.auxio.playback.KeepAwake.iconRes(
+                            org.oxycblt.auxio.playback.KeepAwake.mode.value
+                        )
+                    )
+                    .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            }
             (this as? org.oxycblt.auxio.ui.AuxioToolbar)?.refreshMenu()
         }
 
@@ -270,6 +279,7 @@ class PlaybackPanelFragment :
         collectImmediately(playbackModel.isPlaying, ::updateDisc)
         collectImmediately(playbackModel.song, musicModel.favoriteUids, ::updateFavorite)
         collectImmediately(sleepTimer.state, ::updateTimerIcon)
+        collectImmediately(org.oxycblt.auxio.playback.KeepAwake.mode, ::updateKeepAwakeIcon)
         collectImmediately(playbackModel.parent, ::updateParent)
         collectImmediately(playbackModel.positionDs, ::updatePosition)
         collectImmediately(playbackModel.repeatMode, ::updateRepeat)
@@ -468,6 +478,12 @@ class PlaybackPanelFragment :
             return true
         }
 
+        if (item.itemId == R.id.action_keep_awake) {
+            val mode = org.oxycblt.auxio.playback.KeepAwake.cycle(requireContext())
+            requireContext().showToast(org.oxycblt.auxio.playback.KeepAwake.messageRes(mode))
+            return true
+        }
+
         if (item.itemId == R.id.action_lyrics) {
             org.oxycblt.auxio.playback.lyrics.LyricsSheet.show(requireActivity())
             return true
@@ -484,6 +500,12 @@ class PlaybackPanelFragment :
 
     override fun onSeekConfirmed(positionDs: Long) {
         playbackModel.seekTo(positionDs)
+    }
+
+    private fun updateKeepAwakeIcon(mode: Int) {
+        val toolbar = requireBinding().playbackToolbar
+        toolbar.menu.findItem(R.id.action_keep_awake)?.setIcon(org.oxycblt.auxio.playback.KeepAwake.iconRes(mode))
+        (toolbar as? org.oxycblt.auxio.ui.AuxioToolbar)?.refreshMenu()
     }
 
     private fun updateTimerIcon(state: TimerState?) {

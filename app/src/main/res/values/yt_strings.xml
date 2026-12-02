@@ -93,4 +93,8 @@
     <string name="lbl_ytm_recent">Búsquedas recientes</string>
     <string name="lbl_ytm_no_results">No hay resultados</string>
     <string name="lbl_ytm_artist_row">Artista</string>
+    <string name="lbl_keep_awake">Mantener pantalla encendida</string>
+    <string name="msg_keep_awake_off">La pantalla se apaga como siempre</string>
+    <string name="msg_keep_awake_session">Pantalla encendida hasta que se apague o cierres la app</string>
+    <string name="msg_keep_awake_always">Pantalla siempre encendida mientras uses la app</string>
 </resources>
