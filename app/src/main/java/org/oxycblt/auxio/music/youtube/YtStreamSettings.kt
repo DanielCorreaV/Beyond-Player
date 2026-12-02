@@ -117,6 +117,25 @@ object YtStreamSettings {
             }
         )
         note("Tus favoritas y lo que más escuchas empiezan al instante, incluso con poca cobertura.")
+        if (YtSession.authHeaders() != null) {
+            title("Tu cuenta")
+            root.addView(
+                MaterialSwitch(context).apply {
+                    text = "Guardar mis favoritas en YouTube Music"
+                    isChecked = YtLikes.enabled(context)
+                    setOnCheckedChangeListener { _, on -> YtLikes.setEnabled(context, on) }
+                }
+            )
+            note("Cuando das o quitas un favorito, también se marca en tu cuenta.")
+            root.addView(
+                MaterialSwitch(context).apply {
+                    text = "Guardar mis listas en YouTube Music"
+                    isChecked = YtPush.enabled(context)
+                    setOnCheckedChangeListener { _, on -> YtPush.setEnabled(context, on) }
+                }
+            )
+            note("Tus listas con canciones de internet aparecen en tu cuenta como listas privadas. Nunca se borra nada de allí.")
+        }
 
         val usage = TextView(context)
         fun refreshUsage() {

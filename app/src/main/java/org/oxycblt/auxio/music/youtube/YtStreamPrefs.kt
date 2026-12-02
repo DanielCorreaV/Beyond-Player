@@ -14,6 +14,7 @@ object YtStreamPrefs {
         app = context.applicationContext
         YtPinned.attach(context.applicationContext)
         YtHeads.attach(context.applicationContext)
+        YtLikes.flush(context.applicationContext)
     }
 
     private fun prefs() = app?.getSharedPreferences(FILE, 0)

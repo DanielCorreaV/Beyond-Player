@@ -231,6 +231,55 @@ object YtExplore {
     /** The account menu of YouTube Music: name, email and photo of the active account. */
     fun accountMenu(): String = postJson("account/account_menu", JSONObject())
 
+    /** Give ([liked] true) or remove the "Me gusta" of a song in the signed-in account. */
+    fun setLike(videoId: String, liked: Boolean) {
+        postJson(
+            if (liked) "like/like" else "like/removelike",
+            JSONObject().put("target", JSONObject().put("videoId", videoId)),
+        )
+    }
+
+    /** A new private playlist with these songs in the signed-in account. Returns its id. */
+    fun createPlaylist(title: String, videoIds: List<String>): String {
+        val text =
+            postJson(
+                "playlist/create",
+                JSONObject()
+                    .put("title", title)
+                    .put("description", "")
+                    .put("privacyStatus", "PRIVATE")
+                    .put("videoIds", org.json.JSONArray(videoIds)),
+            )
+        return JSONObject(text).optString("playlistId").ifEmpty { throw IOException("No playlist id") }
+    }
+
+    /** Changes to a playlist of the account: add / remove songs, rename. */
+    fun editPlaylist(playlistId: String, actions: org.json.JSONArray) {
+        postJson(
+            "browse/edit_playlist",
+            JSONObject().put("playlistId", playlistId).put("actions", actions),
+        )
+    }
+
+    /** For each song of a playlist of the account (first page), the id that removing it needs. */
+    fun playlistSetIds(playlistId: String): Map<String, String> {
+        val out = mutableMapOf<String, String>()
+        fun walk(node: Any?) {
+            when (node) {
+                is JSONObject -> {
+                    val set = node.optString("playlistSetVideoId")
+                    val id = node.optString("videoId")
+                    if (set.isNotEmpty() && id.isNotEmpty()) out.putIfAbsent(id, set)
+                    val keys = node.keys()
+                    while (keys.hasNext()) walk(node.opt(keys.next()))
+                }
+                is org.json.JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+            }
+        }
+        walk(JSONObject(post("VL" + playlistId.removePrefix("VL"))))
+        return out
+    }
+
     // ---- request ----
 
     private fun post(browseId: String, params: String? = null): String {

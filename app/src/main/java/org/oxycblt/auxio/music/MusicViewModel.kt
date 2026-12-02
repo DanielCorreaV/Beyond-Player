@@ -288,6 +288,24 @@ constructor(
         if (!musicRepository.refreshFromCache()) musicRepository.requestIndex(true)
     }
 
+    /** The songs of the library for (key, title, artist) entries of the statistics; the missing ones are skipped. */
+    fun statsSongs(wanted: List<Triple<String, String, String>>): List<Song> {
+        val songs = musicRepository.library?.songs ?: return emptyList()
+        return wanted
+            .mapNotNull { (key, title, artist) ->
+                if (key.startsWith("yt:")) {
+                    songs.firstOrNull { it.uri.toString() == "yt://" + key.removePrefix("yt:") }
+                } else {
+                    songs.firstOrNull { it.uid.toString() == key }
+                        ?: songs.firstOrNull {
+                            it.name.resolve(appContext) == title &&
+                                it.artists.firstOrNull()?.name?.resolve(appContext).orEmpty() == artist
+                        }
+                }
+            }
+            .distinct()
+    }
+
     private fun findYouTubeSong(videoId: String): Song? =
         musicRepository.library?.songs?.firstOrNull { it.uri.toString() == "yt://$videoId" }
 
@@ -317,6 +335,24 @@ constructor(
                     ?.map { it.uid }
                     ?.toSet() ?: emptySet()
             // The first seconds of the favourites that stream are kept, so they start at once.
+            // The playlists with streaming songs are kept in the YouTube Music account too.
+            if (!musicRepository.isLibraryPartial) {
+                org.oxycblt.auxio.music.youtube.YtPush.submit(
+                    appContext,
+                    library.playlists
+                        .filter { it.name.raw != favoritesName }
+                        .map { p ->
+                            org.oxycblt.auxio.music.youtube.YtPush.Mirror(
+                                p.uid.toString(),
+                                p.name.raw,
+                                p.songs
+                                    .filter { it.uri.scheme == "yt" }
+                                    .map { it.uri.toString().removePrefix("yt://") }
+                                    .distinct(),
+                            )
+                        },
+                )
+            }
             org.oxycblt.auxio.music.youtube.YtHeads.setLocal(
                 appContext,
                 library.playlists
@@ -830,6 +866,14 @@ constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val library = musicRepository.library ?: return@launch
             val favorites = library.playlists.firstOrNull { it.name.raw == favoritesName }
+            // A song that streams: the heart goes to the YouTube Music account too.
+            if (song.uri.scheme == "yt") {
+                org.oxycblt.auxio.music.youtube.YtLikes.push(
+                    appContext,
+                    song.uri.toString().removePrefix("yt://"),
+                    favorites?.songs?.any { it.uid == song.uid } != true,
+                )
+            }
             when {
                 favorites == null -> {
                     L.d("Creating the liked songs playlist")

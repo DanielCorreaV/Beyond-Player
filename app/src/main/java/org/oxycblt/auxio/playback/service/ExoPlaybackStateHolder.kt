@@ -684,6 +684,31 @@ class ExoPlaybackStateHolder(
             .send()
     }
 
+    /** Every song (local or streaming) is noted for the statistics after 30 s of it (or 30% when it is short). */
+    private fun scheduleStats(song: Song) {
+        val at = if (song.durationMs > 0) minOf(song.durationMs * 3 / 10, 30_000L) else 30_000L
+        player
+            .createMessage { _, _ ->
+                if (player.currentMediaItem?.song?.uri == song.uri) {
+                    val cloud = song.uri.scheme == "yt"
+                    org.oxycblt.auxio.stats.ListenLog.record(
+                        context,
+                        if (cloud) "yt:" + song.uri.toString().removePrefix("yt://") else song.uid.toString(),
+                        song.name.resolve(context),
+                        song.artists.firstOrNull()?.name?.resolve(context).orEmpty(),
+                        song.album.name.resolve(context),
+                        song.genres.firstOrNull()?.name?.resolve(context).orEmpty(),
+                        song.durationMs,
+                        cloud,
+                    )
+                }
+            }
+            .setLooper(android.os.Looper.getMainLooper())
+            .setPosition(player.currentMediaItemIndex, at)
+            .setDeleteAfterDelivery(true)
+            .send()
+    }
+
     /** A streamed song goes to the history after 30 s of it (or 30% when it is short). */
     private fun scheduleHistory(song: Song) {
         val at = if (song.durationMs > 0) minOf(song.durationMs * 3 / 10, 30_000L) else 30_000L
@@ -785,6 +810,7 @@ class ExoPlaybackStateHolder(
             schedulePromotion(it)
             scheduleHistory(it)
         }
+        mediaItem?.song?.let { scheduleStats(it) }
         continueWithYouTube()
 
 

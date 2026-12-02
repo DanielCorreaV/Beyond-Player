@@ -303,6 +303,7 @@ class AccountFragment : Fragment() {
 
     private fun showLiked(detail: YtExplore.ExploreDetail) {
         tracks = detail.tracks
+        org.oxycblt.auxio.music.youtube.YtLikes.flush(requireContext()) // likes-a
         org.oxycblt.auxio.music.youtube.YtHeads.setLiked(requireContext(), detail.tracks.take(40).map { it.videoId }.toSet()) // heads-a
         header?.update(true, tracks.isNotEmpty())
         if (tracks.isEmpty()) {

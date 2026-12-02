@@ -53,6 +53,30 @@ class RootPreferenceFragment : BasePreferenceFragment(R.xml.preferences_root) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        // Statistics of what you listen to, by month and by year.
+        if (preferenceScreen.findPreference<Preference>("beyond_stats") == null) {
+            val ready = org.oxycblt.auxio.stats.ListenLog.pendingMonth(requireContext())
+            preferenceScreen.addPreference(
+                Preference(requireContext()).apply {
+                    key = "beyond_stats"
+                    title = "Estadísticas"
+                    summary =
+                        if (ready != null) {
+                            "Tu resumen de " +
+                                org.oxycblt.auxio.stats.StatsDialog.monthLabel(ready.first, ready.second) +
+                                " está listo"
+                        } else {
+                            "Lo que escuchas, por mes y por año"
+                        }
+                    isIconSpaceReserved = false
+                    setOnPreferenceClickListener {
+                        org.oxycblt.auxio.stats.StatsDialog.show(requireActivity())
+                        summary = "Lo que escuchas, por mes y por año"
+                        true
+                    }
+                }
+            )
+        }
         // The welcome tour can be seen again from here.
         if (preferenceScreen.findPreference<Preference>("beyond_replay_tour") == null) {
             preferenceScreen.addPreference(
