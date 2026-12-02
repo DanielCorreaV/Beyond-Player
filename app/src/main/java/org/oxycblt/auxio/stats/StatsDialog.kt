@@ -245,7 +245,7 @@ object StatsDialog {
             }
         }
 
-        fun render(r: Stats.Report) {
+        fun render(r: Stats.Report, before: Stats.Report?) {
             content.removeAllViews()
             val name = monthLabel(year, if (wholeYear) 0 else month)
             if (r.plays == 0) {
@@ -287,6 +287,18 @@ object StatsDialog {
             if (r.newSongs >= 0) fact("Canciones nuevas para ti", r.newSongs.toString())
             r.bestDay?.let { fact("Tu día más intenso", "${it.first} · ${it.second} canciones") }
 
+            if (before != null && before.plays > 0) {
+                val then = monthLabel(year - 1, if (wholeYear) 0 else month)
+                fun change(now: Long, old: Long): String {
+                    if (old <= 0L) return "—"
+                    val p = ((now - old) * 100 / old).toInt()
+                    return (if (p >= 0) "+" else "") + p + "%"
+                }
+                section("Comparado con " + then)
+                fact("Canciones escuchadas", "${r.plays} (antes ${before.plays}, ${change(r.plays.toLong(), before.plays.toLong())})")
+                fact("Tiempo escuchado", change(r.minutes, before.minutes))
+                before.songs.firstOrNull()?.let { fact("Lo que más sonaba entonces", it.title) }
+            }
             section("Lo más escuchado")
             r.songs.take(10).forEachIndexed { i, s -> ranked(i + 1, s.title, s.artist, s.count) }
             content.addView(
@@ -342,9 +354,10 @@ object StatsDialog {
             val snapshot = all
             thread(name = "stats") {
                 val report = Stats.build(snapshot, y, m)
+                val before = Stats.build(snapshot, y - 1, m)
                 content.post {
                     // Another period was chosen meanwhile: that one draws itself.
-                    if (y == year && m == (if (wholeYear) 0 else month)) render(report)
+                    if (y == year && m == (if (wholeYear) 0 else month)) render(report, before)
                 }
             }
             if (!wholeYear) ListenLog.markSeen(context, year, month)
