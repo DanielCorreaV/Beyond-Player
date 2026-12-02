@@ -299,6 +299,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         ) { _, result ->
             when (result.getString("go")) {
                 "account" -> binding.homePager.setCurrentItem(1, true)
+                "explore" -> binding.homePager.setCurrentItem(0, true)
                 "folders" -> homeModel.startChooseMusicLocations()
             }
         }

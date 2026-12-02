@@ -51,6 +51,7 @@ import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import org.oxycblt.auxio.music.resolve
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -683,6 +684,26 @@ class ExoPlaybackStateHolder(
             .send()
     }
 
+    /** A streamed song goes to the history after 30 s of it (or 30% when it is short). */
+    private fun scheduleHistory(song: Song) {
+        val at = if (song.durationMs > 0) minOf(song.durationMs * 3 / 10, 30_000L) else 30_000L
+        player
+            .createMessage { _, _ ->
+                if (player.currentMediaItem?.song?.uri == song.uri) {
+                    org.oxycblt.auxio.music.youtube.YtHistory.record(
+                        context,
+                        song.uri.toString().removePrefix("yt://"),
+                        song.name.resolve(context),
+                        song.artists.firstOrNull()?.name?.resolve(context).orEmpty(),
+                    )
+                }
+            }
+            .setLooper(android.os.Looper.getMainLooper())
+            .setPosition(player.currentMediaItemIndex, at)
+            .setDeleteAfterDelivery(true)
+            .send()
+    }
+
     private fun promoteQueuedYtSong(song: Song) {
         val id = song.uri.toString().removePrefix("yt://")
         if (!org.oxycblt.auxio.music.youtube.YtLibrary.promote(id)) return
@@ -760,7 +781,10 @@ class ExoPlaybackStateHolder(
 
         prefetchNextStream()
         // A streaming song that was only queued joins the library once it plays.
-        mediaItem?.song?.takeIf { it.uri.scheme == "yt" }?.let { schedulePromotion(it) }
+        mediaItem?.song?.takeIf { it.uri.scheme == "yt" }?.let {
+            schedulePromotion(it)
+            scheduleHistory(it)
+        }
         continueWithYouTube()
 
 

@@ -69,7 +69,7 @@ class SystemModule {
         // address resolved right when the player opens them.
         ResolvingDataSource.Factory(
             DefaultDataSource.Factory(
-                context,
+                context.also { org.oxycblt.auxio.music.youtube.YtStreamPrefs.init(it) },
                 // Only network traffic (YouTube) goes through the disk cache; local files don't.
                 CacheDataSource.Factory()
                     .setCache(YtAudioCache.get(context))

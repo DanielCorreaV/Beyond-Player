@@ -365,6 +365,10 @@ class YtStreamResolver : ResolvingDataSource.Resolver {
             android.util.Log.d("YtStream", "YT open $id: from the disk cache")
             return dataSpec.buildUpon().setKey("yt-$id").build()
         }
+        // Mobile data and the user chose not to stream on it: only the cache plays.
+        if (YtStreamPrefs.streamBlocked()) {
+            throw IOException("Streaming desactivado con datos móviles")
+        }
 
 
         val url =
@@ -472,6 +476,11 @@ class YtStreamResolver : ResolvingDataSource.Resolver {
             }
         }
 
+        /** Forget every stream address (after the quality changed). */
+        fun forgetAll() {
+            urls.clear()
+        }
+
         /** Forget a stream address that stopped working (expired). */
         fun invalidate(uri: Uri) {
             urls.remove(idOf(uri))
@@ -537,6 +546,7 @@ object YtAudioCache {
         val c = cache ?: return
         val key = "yt-$id"
         if (c.isCached(key, 0, HEAD_BYTES)) return
+        if (YtStreamPrefs.prefillBlocked()) return
         val started = SystemClock.elapsedRealtime()
         val upstream =
             CacheDataSource.Factory()
@@ -595,6 +605,7 @@ object YtAudioCache {
     /** Downloads what is missing of one song into the cache. Blocking. */
     private fun fillOne(context: Context, id: String) {
         val started = SystemClock.elapsedRealtime()
+        if (YtStreamPrefs.prefillBlocked()) return
         val url = YtStreamResolver.resolve(id)
         val upstream =
             CacheDataSource.Factory()
@@ -614,16 +625,67 @@ object YtAudioCache {
     }
 
 
+    /** Removes the songs of the cache that nobody played for the chosen number of days. */
+    private fun purgeStale(c: SimpleCache) {
+        val days = YtStreamPrefs.staleDays
+        if (days <= 0) return
+        val limit = System.currentTimeMillis() - days * 86_400_000L
+        for (key in c.keys.toList()) {
+            val last = c.getCachedSpans(key).maxOfOrNull { it.lastTouchTimestamp } ?: continue
+            if (last < limit) {
+                try {
+                    c.removeResource(key)
+                } catch (e: Exception) {
+                    // In use: stays.
+                }
+            }
+        }
+    }
+
+    /** Same as at start, now (after the user changed the number of days). */
+    fun purgeNow(context: Context) {
+        val c = get(context)
+        fillScope.launch {
+            try {
+                purgeStale(c)
+            } catch (e: Exception) {
+                // Next time.
+            }
+        }
+    }
+
+    /** Empties the cache (what is being played right now may stay). */
+    fun clear(context: Context) {
+        val c = get(context)
+        for (key in c.keys.toList()) {
+            try {
+                c.removeResource(key)
+            } catch (e: Exception) {
+                // In use: stays.
+            }
+        }
+    }
+
     fun get(context: Context): SimpleCache =
         cache
             ?: synchronized(this) {
                 cache
                     ?: SimpleCache(
                             File(context.applicationContext.cacheDir, "yt_audio"),
-                            LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+                            LeastRecentlyUsedCacheEvictor(YtStreamPrefs.cacheBytes(context)),
                             StandaloneDatabaseProvider(context.applicationContext),
                         )
-                        .also { cache = it }
+                        .also {
+                            cache = it
+                            // Whatever was not played for a long time leaves the cache at start.
+                            fillScope.launch {
+                                try {
+                                    purgeStale(it)
+                                } catch (e: Exception) {
+                                    // Next start.
+                                }
+                            }
+                        }
             }
 }
 

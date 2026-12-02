@@ -19,6 +19,7 @@
 package org.oxycblt.auxio.settings
 
 import android.os.Bundle
+import android.view.View
 import androidx.fragment.app.activityViewModels
 import androidx.navigation.fragment.findNavController
 import androidx.preference.Preference
@@ -48,6 +49,25 @@ class RootPreferenceFragment : BasePreferenceFragment(R.xml.preferences_root) {
         returnTransition = MaterialFadeThrough()
         exitTransition = MaterialFadeThrough()
         reenterTransition = MaterialSharedAxis(MaterialSharedAxis.X, false)
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        // The welcome tour can be seen again from here.
+        if (preferenceScreen.findPreference<Preference>("beyond_replay_tour") == null) {
+            preferenceScreen.addPreference(
+                Preference(requireContext()).apply {
+                    key = "beyond_replay_tour"
+                    title = "Ver la guía otra vez"
+                    summary = "Repite el tour de bienvenida"
+                    isIconSpaceReserved = false
+                    setOnPreferenceClickListener {
+                        org.oxycblt.auxio.home.OnboardingDialog.replay(requireActivity())
+                        true
+                    }
+                }
+            )
+        }
     }
 
     override fun onOpenDialogPreference(preference: WrappedDialogPreference) {

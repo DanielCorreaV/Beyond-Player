@@ -164,6 +164,18 @@ class YtAccountDialog : AppCompatDialogFragment() {
                         dismissAllowingStateLoss()
                     }
                 }
+        val streamButton =
+            MaterialButton(
+                    context,
+                    null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                )
+                .apply {
+                    text = "Streaming y caché"
+                    setOnClickListener {
+                        org.oxycblt.auxio.music.youtube.YtStreamSettings.show(requireContext())
+                    }
+                }
         val buttons =
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -203,6 +215,10 @@ class YtAccountDialog : AppCompatDialogFragment() {
                 )
                 addView(
                     importButton,
+                    LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (8 * d).toInt() },
+                )
+                addView(
+                    streamButton,
                     LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (8 * d).toInt() },
                 )
                 addView(status, LinearLayout.LayoutParams(match, wrap))

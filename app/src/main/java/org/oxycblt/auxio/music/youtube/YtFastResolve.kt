@@ -122,10 +122,8 @@ internal object YtFastResolve {
                 it.optString("mimeType").startsWith("audio/") && it.optString("url").isNotEmpty()
             }
         val best =
-            audio
-                .filter { it.optString("mimeType").startsWith("audio/mp4") }
-                .maxByOrNull { it.optInt("bitrate") }
-                ?: audio.maxByOrNull { it.optInt("bitrate") }
+            YtStreamPrefs.choose(audio.filter { it.optString("mimeType").startsWith("audio/mp4") }, true) { it.optInt("bitrate") / 1000 }
+                ?: YtStreamPrefs.choose(audio, true) { it.optInt("bitrate") / 1000 }
                 ?: throw YtException(
                     "No direct audio stream for $videoId (status=$status, formats=${all.size}, " +
                         "audio=${all.count { it.optString("mimeType").startsWith("audio/") }}, " +

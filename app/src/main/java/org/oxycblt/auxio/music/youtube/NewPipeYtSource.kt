@@ -72,10 +72,11 @@ class NewPipeYtSource : YtSource {
     }
 
     override fun resolveStream(videoId: String): YtAudio =
-        YtFastResolve.tryResolve(videoId) ?: resolveAudio(videoId)
+        YtFastResolve.tryResolve(videoId) ?: resolveAudioQ(videoId, true)
 
-    override fun resolveAudio(videoId: String): YtAudio {
+    override fun resolveAudio(videoId: String): YtAudio = resolveAudioQ(videoId, false)
 
+    private fun resolveAudioQ(videoId: String, capped: Boolean): YtAudio {
         ensureInitialized()
         try {
             val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
@@ -91,8 +92,8 @@ class NewPipeYtSource : YtSource {
             // m4a (AAC) first: TagLib and every Android decoder handle it. WebM/Opus is the
             // fallback so a song is never unavailable just because of its container.
             val best =
-                usable.filter { it.format == MediaFormat.M4A }.maxByOrNull { it.averageBitrate }
-                    ?: usable.maxByOrNull { it.averageBitrate }
+                YtStreamPrefs.choose(usable.filter { it.format == MediaFormat.M4A }, capped) { it.averageBitrate }
+                    ?: YtStreamPrefs.choose(usable, capped) { it.averageBitrate }
                     ?: throw YtException("No direct audio stream for $videoId")
             val format = best.format
             val (album, year) = YtDescription.parse(info.description?.content)

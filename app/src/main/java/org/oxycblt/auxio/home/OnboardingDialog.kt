@@ -55,6 +55,8 @@ class OnboardingDialog : DialogFragment() {
     private var step = 0
     private var shownStep = -1
     private var chosenStyle = -1
+    private var chosenMode = 2
+    private var dataChoice = -1
     private var body: LinearLayout? = null
     private var dots: LinearLayout? = null
     private var skipButton: View? = null
@@ -74,12 +76,16 @@ class OnboardingDialog : DialogFragment() {
         isCancelable = false
         step = savedInstanceState?.getInt("step") ?: 0
         chosenStyle = savedInstanceState?.getInt("style") ?: -1
+        chosenMode = savedInstanceState?.getInt("mode") ?: 2
+        dataChoice = savedInstanceState?.getInt("data") ?: -1
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("step", step)
         outState.putInt("style", chosenStyle)
+        outState.putInt("mode", chosenMode)
+        outState.putInt("data", dataChoice)
     }
 
     override fun onStart() {
@@ -230,7 +236,34 @@ class OnboardingDialog : DialogFragment() {
         render()
     }
 
+    /** The choices of the tour that are not a screen of their own: data saving and where to land. */
+    private fun applyChoices(action: String?) {
+        val context = context ?: return
+        try {
+            org.oxycblt.auxio.music.youtube.YtStreamPrefs.init(context)
+            val data = if (dataChoice < 0) (if (chosenMode == 0) 0 else 2) else dataChoice
+            when (data) {
+                0 -> {
+                    org.oxycblt.auxio.music.youtube.YtStreamPrefs.quality = 1
+                    org.oxycblt.auxio.music.youtube.YtStreamPrefs.cacheMb = 1024
+                }
+                1 -> {
+                    org.oxycblt.auxio.music.youtube.YtStreamPrefs.quality = 0
+                    org.oxycblt.auxio.music.youtube.YtStreamPrefs.cacheMb = 2048
+                }
+            }
+            // Streaming only: the app opens on Explore (or the account once it is linked).
+            if (chosenMode == 0) {
+                context.getSharedPreferences("beyond_ui", 0).edit()
+                    .putInt("home_page", if (action == "account") 1 else 0).apply()
+            }
+        } catch (e: Exception) {
+            // The tour never breaks the app.
+        }
+    }
+
     private fun finish(action: String?) {
+        applyChoices(action)
         prefs.edit().putBoolean(KEY_DONE, true).apply()
         if (action != null) {
             parentFragmentManager.setFragmentResult(RESULT, bundleOf("go" to action))
@@ -458,6 +491,40 @@ class OnboardingDialog : DialogFragment() {
             }
             1 -> {
                 head(
+                    3,
+                    "🎶",
+                    "¿Cómo vas a escuchar?",
+                    "Así dejamos la app lista para ti. Puedes cambiarlo cuando quieras.",
+                )
+                fun mode(emoji: String, title: String, why: String, value: Int) {
+                    val c =
+                        card(selected = chosenMode == value) {
+                            chosenMode = value
+                            render()
+                        }
+                    val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+                    line.addView(text(emoji, headline, onSurface))
+                    val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                    words.addView(text(title, titleSmall, onSurface))
+                    words.addView(text(why, bodyMid, variant), lp(top = 2))
+                    line.addView(words, lp(weight = 1f).apply { marginStart = dp(14) })
+                    line.addView(
+                        text(if (chosenMode == value) "✓" else "", titleSmall, primary)
+                    )
+                    c.addView(line)
+                    body.addView(c, lp(top = 12))
+                }
+                mode(
+                    "☁️",
+                    "Solo por internet",
+                    "Streaming con YouTube Music. No pedimos acceso a tus archivos.",
+                    0,
+                )
+                mode("📱", "Música del teléfono", "Tus archivos, sin necesidad de conexión.", 1)
+                mode("🎧", "Las dos cosas", "Tu música local y YouTube Music, juntas.", 2)
+            }
+            2 -> {
+                head(
                     1,
                     "🔔",
                     "Permisos",
@@ -480,7 +547,7 @@ class OnboardingDialog : DialogFragment() {
                     c.addView(line)
                     body.addView(c, lp(top = 10))
                 }
-                permission(
+                if (chosenMode != 0) permission(
                     "🎵",
                     "Leer tu música",
                     "Para encontrar las canciones de tu teléfono.",
@@ -492,8 +559,41 @@ class OnboardingDialog : DialogFragment() {
                     "Controles de reproducción y avance de las descargas.",
                     notifOk,
                 )
+                if (chosenMode != 1) {
+                    body.addView(text("Datos móviles", titleSmall, onSurface), lp(top = 18))
+                    val data = if (dataChoice < 0) (if (chosenMode == 0) 0 else 2) else dataChoice
+                    fun dataCard(emoji: String, title: String, why: String, value: Int) {
+                        val c =
+                            card(selected = data == value) {
+                                dataChoice = value
+                                render()
+                            }
+                        val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+                        line.addView(text(emoji, headline, onSurface))
+                        val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                        words.addView(text(title, titleSmall, onSurface))
+                        words.addView(text(why, bodyMid, variant), lp(top = 2))
+                        line.addView(words, lp(weight = 1f).apply { marginStart = dp(14) })
+                        line.addView(text(if (data == value) "✓" else "", titleSmall, primary))
+                        c.addView(line)
+                        body.addView(c, lp(top = 10))
+                    }
+                    dataCard(
+                        "🍃",
+                        "Ahorrar datos",
+                        "Calidad media y caché de 1 GB: lo que repites no gasta datos.",
+                        0,
+                    )
+                    dataCard("🎼", "Mejor calidad", "Calidad alta y caché de 2 GB.", 1)
+                    dataCard(
+                        "⚙️",
+                        "Dejarlo como está",
+                        "Lo ajustas luego en «Streaming y caché» (tu avatar).",
+                        2,
+                    )
+                }
                 val missing = buildList {
-                    if (!audioOk) add(audioPermission())
+                    if (!audioOk && chosenMode != 0) add(audioPermission())
                     if (!notifOk) add(Manifest.permission.POST_NOTIFICATIONS)
                 }
                 if (missing.isNotEmpty()) {
@@ -507,7 +607,7 @@ class OnboardingDialog : DialogFragment() {
                     )
                 }
             }
-            2 -> {
+            3 -> {
                 head(2, "🎧", "Lo básico", null)
                 var tipIndex = 0
                 fun tip(emoji: String, title: String, why: String) {
@@ -566,14 +666,23 @@ class OnboardingDialog : DialogFragment() {
                     "☁️",
                     "Vincular YouTube Music",
                     "Inicia sesión y trae tus listas sin descargar nada. Descargas lo que quieras, cuando quieras.",
-                    true,
+                    chosenMode != 1,
                     "account",
                 )
-                choice(
+                if (chosenMode == 0) {
+                    choice(
+                        "🧭",
+                        "Explorar sin cuenta",
+                        "Descubre música en Explorar. Vinculas tu cuenta cuando quieras.",
+                        false,
+                        "explore",
+                    )
+                }
+                if (chosenMode != 0) choice(
                     "📁",
                     "Carpetas del teléfono",
                     "La carpeta Música ya está incluida. Añade otras si guardas canciones en otro sitio.",
-                    false,
+                    chosenMode == 1,
                     "folders",
                 )
                 body.addView(
@@ -584,6 +693,7 @@ class OnboardingDialog : DialogFragment() {
                         )
                         .apply {
                             text = "Más tarde, quiero explorar primero"
+                            visibility = if (chosenMode == 0) View.GONE else View.VISIBLE
                             setOnClickListener { finish(null) }
                         },
                     lp(top = 12),
@@ -603,8 +713,19 @@ class OnboardingDialog : DialogFragment() {
     companion object {
         private const val TAG = "onboarding"
         private const val KEY_DONE = "onboarding_done"
-        private const val STEPS = 4
+        private const val STEPS = 5
         const val RESULT = "onboarding_result"
+
+        /** Shows the tour again, from Settings. */
+        fun replay(activity: FragmentActivity) {
+            try {
+                val fm = activity.supportFragmentManager
+                if (fm.findFragmentByTag(TAG) != null || fm.isStateSaved) return
+                OnboardingDialog().show(fm, TAG)
+            } catch (e: Exception) {
+                // The tour is optional; never let it break the app.
+            }
+        }
 
         /** Shows the tour the first time only. */
         fun showIfNeeded(activity: FragmentActivity) {
