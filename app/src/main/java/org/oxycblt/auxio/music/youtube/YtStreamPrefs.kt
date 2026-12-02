@@ -12,6 +12,8 @@ object YtStreamPrefs {
 
     fun init(context: Context) {
         app = context.applicationContext
+        YtPinned.attach(context.applicationContext)
+        YtHeads.attach(context.applicationContext)
     }
 
     private fun prefs() = app?.getSharedPreferences(FILE, 0)
@@ -44,6 +46,17 @@ object YtStreamPrefs {
     var cacheMb: Int
         get() = getInt("stream_cache_mb", 512)
         set(value) = putInt("stream_cache_mb", value)
+
+    /** Keep the most listened songs on the phone (see [YtPinned]). */
+    var pinEnabled: Boolean
+        get() = getInt("stream_pin", 1) == 1
+        set(value) = putInt("stream_pin", if (value) 1 else 0)
+
+    var pinMb: Int
+        get() = getInt("stream_pin_mb", 500)
+        set(value) = putInt("stream_pin_mb", value)
+
+    val PIN_MB = intArrayOf(250, 500, 1024, 2048)
 
     /** Days without playing a song before it leaves the cache (0 = never). */
     var staleDays: Int

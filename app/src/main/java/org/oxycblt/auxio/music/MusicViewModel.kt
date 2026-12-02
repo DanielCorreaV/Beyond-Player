@@ -316,6 +316,17 @@ constructor(
                     ?.songs
                     ?.map { it.uid }
                     ?.toSet() ?: emptySet()
+            // The first seconds of the favourites that stream are kept, so they start at once.
+            org.oxycblt.auxio.music.youtube.YtHeads.setLocal(
+                appContext,
+                library.playlists
+                    .firstOrNull { it.name.raw == favoritesName }
+                    ?.songs
+                    ?.filter { it.uri.scheme == "yt" }
+                    ?.map { it.uri.toString().removePrefix("yt://") }
+                    ?.toSet()
+                    .orEmpty(),
+            )
         }
         if (changes.deviceLibrary && !changes.partial) {
             pendingYt?.let { (id, onReady) ->

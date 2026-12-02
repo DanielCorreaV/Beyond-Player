@@ -9,9 +9,13 @@ import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.radiobutton.MaterialRadioButton
 
-/** The dialog "Streaming y caché": quality, mobile data and the audio cache. */
+/**
+ * The dialog "Música en línea". Plain words only: the size of the cache, how long things are kept and
+ * what is saved for the favourites are managed by the app itself.
+ */
 object YtStreamSettings {
     fun show(context: Context) {
         YtStreamPrefs.init(context)
@@ -51,78 +55,76 @@ object YtStreamSettings {
             )
         }
 
-        fun group(options: List<String>, current: Int, onPick: (Int) -> Unit) {
-            val group = RadioGroup(context)
-            val ids = options.map { View.generateViewId() }
-            options.forEachIndexed { i, text ->
-                group.addView(
-                    MaterialRadioButton(context).apply {
-                        id = ids[i]
+        fun button(text: String, onClick: () -> Unit) {
+            root.addView(
+                MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+                    .apply {
                         this.text = text
-                    }
-                )
-            }
-            group.check(ids[current.coerceIn(0, ids.size - 1)])
-            group.setOnCheckedChangeListener { _, checked ->
-                val index = ids.indexOf(checked)
-                if (index >= 0) onPick(index)
-            }
-            root.addView(group)
+                        setOnClickListener { onClick() }
+                    },
+                LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                    .apply { topMargin = (8 * d).toInt() },
+            )
         }
+
+        title("Calidad del sonido")
+        val group = RadioGroup(context)
+        val labels = listOf("La mejor", "Normal", "Ahorro de datos")
+        val ids = labels.map { View.generateViewId() }
+        labels.forEachIndexed { i, text ->
+            group.addView(
+                MaterialRadioButton(context).apply {
+                    id = ids[i]
+                    this.text = text
+                }
+            )
+        }
+        group.check(ids[YtStreamPrefs.quality.coerceIn(0, 2)])
+        group.setOnCheckedChangeListener { _, checked ->
+            val index = ids.indexOf(checked)
+            if (index >= 0 && index != YtStreamPrefs.quality) {
+                YtStreamPrefs.quality = index
+                // Saved pieces of another quality cannot be mixed in: start them again quietly.
+                YtAudioCache.clear(context)
+                YtStreamResolver.forgetAll()
+                YtHeads.clear(context)
+            }
+        }
+        root.addView(group)
+
+        title("Datos móviles")
+        root.addView(
+            MaterialSwitch(context).apply {
+                text = "Escuchar con datos móviles"
+                isChecked = YtStreamPrefs.mobile != 2
+                setOnCheckedChangeListener { _, on -> YtStreamPrefs.mobile = if (on) 0 else 2 }
+            }
+        )
+        note("Si lo apagas, con datos móviles solo suena lo que ya está guardado.")
+
+        title("Siempre a mano")
+        root.addView(
+            MaterialSwitch(context).apply {
+                text = "Tener lista mi música favorita"
+                isChecked = YtStreamPrefs.pinEnabled
+                setOnCheckedChangeListener { _, on ->
+                    YtStreamPrefs.pinEnabled = on
+                    if (on) YtPinned.sync(context)
+                }
+            }
+        )
+        note("Tus favoritas y lo que más escuchas empiezan al instante, incluso con poca cobertura.")
 
         val usage = TextView(context)
         fun refreshUsage() {
-            val mb = YtAudioCache.get(context).cacheSpace / (1024 * 1024)
-            usage.text = "En caché ahora: $mb MB"
+            val (_, pinnedBytes) = YtPinned.usage(context)
+            val bytes =
+                YtAudioCache.get(context).cacheSpace + pinnedBytes + YtHeads.get(context).cacheSpace
+            usage.text = "Espacio usado: ${bytes / (1024 * 1024)} MB"
         }
-
-        title("Calidad del audio por streaming")
-        group(listOf("Alta (mejor sonido)", "Media (ahorra datos)", "Baja (ahorra más datos)"), YtStreamPrefs.quality) {
-            if (it != YtStreamPrefs.quality) {
-                YtStreamPrefs.quality = it
-                // Pieces of different quality cannot be mixed in the cache.
-                YtAudioCache.clear(context)
-                YtStreamResolver.forgetAll()
-                refreshUsage()
-                Toast.makeText(context, "Calidad cambiada: se vació la caché", Toast.LENGTH_SHORT).show()
-            }
-        }
-        note("Las descargas siempre se guardan en la mejor calidad.")
-
-        title("Con datos móviles")
-        group(
-            listOf(
-                "Permitir todo",
-                "No guardar por adelantado las siguientes canciones",
-                "No reproducir por streaming (solo lo que ya esté en caché)",
-            ),
-            YtStreamPrefs.mobile,
-        ) {
-            YtStreamPrefs.mobile = it
-        }
-
-        title("Borrar de la caché lo que no escuches en")
-        val stale = YtStreamPrefs.STALE_DAYS
-        group(
-            listOf("1 semana", "2 semanas", "1 mes", "2 meses", "Nunca"),
-            stale.indexOf(YtStreamPrefs.staleDays).let { if (it < 0) 2 else it },
-        ) {
-            YtStreamPrefs.staleDays = stale[it]
-            YtAudioCache.purgeNow(context)
-            usage.postDelayed({ refreshUsage() }, 1000)
-        }
-
-        title("Tamaño de la caché")
-        val sizes = YtStreamPrefs.CACHE_MB
-        group(
-            sizes.map { if (it >= 1024) "${it / 1024} GB" else "$it MB" },
-            sizes.indexOf(YtStreamPrefs.cacheMb).let { if (it < 0) 2 else it },
-        ) {
-            YtStreamPrefs.cacheMb = sizes[it]
-            Toast.makeText(context, "El nuevo tamaño se aplica al reiniciar la app", Toast.LENGTH_SHORT).show()
-        }
-        note("Las canciones que repites suenan al instante y sin gastar datos.")
-
         refreshUsage()
         root.addView(
             usage,
@@ -130,29 +132,18 @@ object YtStreamSettings {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 )
-                .apply { topMargin = (12 * d).toInt() },
+                .apply { topMargin = (20 * d).toInt() },
         )
-        root.addView(
-            MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-                .apply {
-                    text = "Vaciar caché"
-                    setOnClickListener {
-                        YtAudioCache.clear(context)
-                        refreshUsage()
-                    }
-                },
-            LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                )
-                .apply { topMargin = (8 * d).toInt() },
-        )
+        button("Liberar espacio") {
+            YtAudioCache.clear(context)
+            YtPinned.clear(context)
+            YtHeads.clear(context)
+            refreshUsage()
+            Toast.makeText(context, "Listo", Toast.LENGTH_SHORT).show()
+        }
 
         val history = TextView(context)
-        fun refreshHistory() {
-            history.text = "Historial: ${YtHistory.count(context)} canciones registradas"
-        }
-        refreshHistory()
+        history.text = "Tu historial se usa para sugerirte música."
         root.addView(
             history,
             LinearLayout.LayoutParams(
@@ -161,24 +152,13 @@ object YtStreamSettings {
                 )
                 .apply { topMargin = (16 * d).toInt() },
         )
-        root.addView(
-            MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-                .apply {
-                    text = "Borrar historial"
-                    setOnClickListener {
-                        YtHistory.clear(context)
-                        refreshHistory()
-                    }
-                },
-            LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                )
-                .apply { topMargin = (8 * d).toInt() },
-        )
+        button("Borrar historial") {
+            YtHistory.clear(context)
+            Toast.makeText(context, "Historial borrado", Toast.LENGTH_SHORT).show()
+        }
 
         MaterialAlertDialogBuilder(context)
-            .setTitle("Streaming y caché")
+            .setTitle("Música en línea")
             .setView(ScrollView(context).apply { addView(root) })
             .setPositiveButton("Cerrar", null)
             .show()

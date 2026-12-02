@@ -171,7 +171,7 @@ class YtAccountDialog : AppCompatDialogFragment() {
                     com.google.android.material.R.attr.materialButtonOutlinedStyle,
                 )
                 .apply {
-                    text = "Streaming y caché"
+                    text = "Música en línea"
                     setOnClickListener {
                         org.oxycblt.auxio.music.youtube.YtStreamSettings.show(requireContext())
                     }

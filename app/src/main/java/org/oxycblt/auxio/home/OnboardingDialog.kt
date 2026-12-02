@@ -581,14 +581,14 @@ class OnboardingDialog : DialogFragment() {
                     dataCard(
                         "🍃",
                         "Ahorrar datos",
-                        "Calidad media y caché de 1 GB: lo que repites no gasta datos.",
+                        "Suena bien y gasta menos datos.",
                         0,
                     )
-                    dataCard("🎼", "Mejor calidad", "Calidad alta y caché de 2 GB.", 1)
+                    dataCard("🎼", "Mejor sonido", "La mejor calidad disponible.", 1)
                     dataCard(
                         "⚙️",
                         "Dejarlo como está",
-                        "Lo ajustas luego en «Streaming y caché» (tu avatar).",
+                        "Lo cambias cuando quieras en «Música en línea» (tu avatar).",
                         2,
                     )
                 }

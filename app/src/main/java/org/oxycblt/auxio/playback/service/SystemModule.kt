@@ -73,7 +73,18 @@ class SystemModule {
                 // Only network traffic (YouTube) goes through the disk cache; local files don't.
                 CacheDataSource.Factory()
                     .setCache(YtAudioCache.get(context))
-                    .setUpstreamDataSourceFactory(DefaultHttpDataSource.Factory().setTransferListener(YtNetLog))
+                    .setUpstreamDataSourceFactory(
+                        // Read-only look at the saved seconds of the favourites, then the network.
+                        CacheDataSource.Factory()
+                            .setCache(org.oxycblt.auxio.music.youtube.YtHeads.get(context))
+                            .setCacheWriteDataSinkFactory(null)
+                            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                            .setUpstreamDataSourceFactory(
+                                org.oxycblt.auxio.music.youtube.YtLazyDataSource.Factory(
+                                    DefaultHttpDataSource.Factory().setTransferListener(YtNetLog)
+                                )
+                            )
+                    )
                     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR),
             ),
             ytResolver,

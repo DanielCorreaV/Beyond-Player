@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity() {
             }
         setupBackgroundImage()
         org.oxycblt.auxio.playback.KeepAwake.init(this)
+        org.oxycblt.auxio.music.youtube.YtPinned.start(this)
         lifecycleScope.launch {
             org.oxycblt.auxio.playback.KeepAwake.mode.collect { mode ->
                 if (mode == org.oxycblt.auxio.playback.KeepAwake.OFF) {

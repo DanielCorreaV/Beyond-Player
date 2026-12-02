@@ -360,6 +360,11 @@ class YtStreamResolver : ResolvingDataSource.Resolver {
         if (dataSpec.uri.scheme != "yt") return dataSpec
         val id = dataSpec.uri.toString().removePrefix("yt://")
         android.util.Log.d("YtStream", "YT open $id: position=${dataSpec.position} length=${dataSpec.length}")
+        // Pinned (kept for offline): a file of its own, no network at all.
+        YtPinned.file(id)?.let { f ->
+            android.util.Log.d("YtStream", "YT open $id: from the pinned file")
+            return dataSpec.buildUpon().setUri(Uri.fromFile(f)).build()
+        }
         // The whole song is already on disk: no lookup needed (instant, and works offline).
         if (YtAudioCache.isFullyCached(id, dataSpec.position)) {
             android.util.Log.d("YtStream", "YT open $id: from the disk cache")
@@ -368,6 +373,13 @@ class YtStreamResolver : ResolvingDataSource.Resolver {
         // Mobile data and the user chose not to stream on it: only the cache plays.
         if (YtStreamPrefs.streamBlocked()) {
             throw IOException("Streaming desactivado con datos móviles")
+        }
+        // A favourite: its first seconds are on the phone. Start from them at once (the address stays
+        // yt://, it is only looked up when the player gets past them) and look it up while they play.
+        if (dataSpec.position < YtHeads.HEAD_BYTES && YtHeads.has(id)) {
+            android.util.Log.d("YtStream", "YT open $id: starting from the saved head")
+            YtStreamResolver.prefetch(dataSpec.uri)
+            return dataSpec.buildUpon().setKey("yt-$id").build()
         }
 
 

@@ -303,6 +303,7 @@ class AccountFragment : Fragment() {
 
     private fun showLiked(detail: YtExplore.ExploreDetail) {
         tracks = detail.tracks
+        org.oxycblt.auxio.music.youtube.YtHeads.setLiked(requireContext(), detail.tracks.take(40).map { it.videoId }.toSet()) // heads-a
         header?.update(true, tracks.isNotEmpty())
         if (tracks.isEmpty()) {
             setContent(MessageAdapter(getString(R.string.lbl_yt_empty)))
@@ -343,6 +344,7 @@ class AccountFragment : Fragment() {
                     return@launch
                 }
                 tracks = detail.tracks
+                org.oxycblt.auxio.music.youtube.YtHeads.setLiked(requireContext(), detail.tracks.take(40).map { it.videoId }.toSet()) // heads-b
                 header?.update(true, tracks.isNotEmpty())
                 if (tracks.isEmpty()) {
                     setContent(MessageAdapter(getString(R.string.lbl_yt_empty)))
