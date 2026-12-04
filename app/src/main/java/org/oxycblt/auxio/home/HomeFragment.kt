@@ -182,6 +182,9 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
             if (menu.findItem(R.id.action_yt_account) == null) {
                 menu.add(android.view.Menu.NONE, R.id.action_yt_account, 0, R.string.lbl_yt_account)
             }
+            if (menu.findItem(org.oxycblt.auxio.dj.DjMix.MENU_ID) == null) {
+                menu.add(android.view.Menu.NONE, org.oxycblt.auxio.dj.DjMix.MENU_ID, 1, "Mix del DJ")
+            }
             // (this also rebuilds the buttons, so the new item is in the menu)
             setOverflowIconResource(R.drawable.ic_account_24)
             // The photo of the linked account replaces the icon, and follows account changes.
@@ -880,6 +883,17 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
             // Handle main actions (Search, Settings, About)
             R.id.action_yt_account -> {
                 showAccountMenu()
+                true
+            }
+            org.oxycblt.auxio.dj.DjMix.MENU_ID -> {
+                context?.let { c ->
+                    android.widget.Toast.makeText(c, "Preparando tu mix…", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                musicModel.startDjMix(playbackModel) { message ->
+                    context?.let { c ->
+                        android.widget.Toast.makeText(c, message, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
                 true
             }
             R.id.action_search -> {

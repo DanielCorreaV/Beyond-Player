@@ -136,7 +136,15 @@ constructor(
         // No length yet (Explore cards have none): ask for it first, it comes with the stream lookup.
         queueJob?.cancel()
         viewModelScope.launch(Dispatchers.IO) {
-            val seconds = YtStreamResolver.durationOf(track.videoId).coerceAtLeast(0)
+            val raw = YtStreamResolver.durationOf(track.videoId)
+            // No length and no direct audio: a live broadcast cannot be played like a song.
+            if (raw <= 0 && org.oxycblt.auxio.music.youtube.YtLive.check(track.videoId) == true) {
+                withContext(Dispatchers.Main) {
+                    org.oxycblt.auxio.music.youtube.YtLive.announce(appContext, track.videoId)
+                }
+                return@launch
+            }
+            val seconds = raw.coerceAtLeast(0)
             withContext(Dispatchers.Main) {
                 addYouTubeSongNow(track.copy(durationSec = seconds), onReady)
             }
@@ -203,6 +211,13 @@ constructor(
         queueJob =
             viewModelScope.launch(Dispatchers.IO) {
                 for (original in tracks) {
+                    if (
+                        original.durationSec < 0 &&
+                            YtStreamResolver.durationOf(original.videoId) <= 0 &&
+                            org.oxycblt.auxio.music.youtube.YtLive.check(original.videoId) == true
+                    ) {
+                        continue
+                    }
                     val track =
                         if (original.durationSec >= 0) original
                         else
@@ -286,6 +301,80 @@ constructor(
 
     private suspend fun refreshYouTubeLibrary() {
         if (!musicRepository.refreshFromCache()) musicRepository.requestIndex(true)
+    }
+
+    /** The DJ's mix: about 10 songs, mostly what you like and some to discover. [say] gets a short message (main thread). */
+    fun startDjMix(play: org.oxycblt.auxio.playback.PlaybackViewModel, say: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val library = musicRepository.library?.songs.orEmpty()
+            val picks =
+                try {
+                    org.oxycblt.auxio.dj.DjMix.build(appContext, library, favoriteUids.value)
+                } catch (e: Exception) {
+                    L.w("DJ mix failed: ${e.message}")
+                    emptyList()
+                }
+            // The small covers of the songs to discover, all at once (a slow one does not hold the mix back).
+            kotlinx.coroutines.withTimeoutOrNull(6000) {
+                kotlinx.coroutines.coroutineScope {
+                    picks.filterIsInstance<org.oxycblt.auxio.dj.DjMix.Pick.Cloud>().forEach { p ->
+                        p.track.thumbnailUrl?.let { url ->
+                            launch { org.oxycblt.auxio.music.youtube.YtCovers.fetch(appContext, url) }
+                        }
+                    }
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (picks.isEmpty()) {
+                    say("No pude armar el mix. Revisa tu conexión o añade música.")
+                } else {
+                    say("Mix del DJ: " + picks.size + " canciones")
+                    org.oxycblt.auxio.dj.DjSession.start(appContext, picks)
+                    playDjPicks(play, picks)
+                }
+            }
+        }
+    }
+
+    /** The first pick starts playing, the others join the queue in order (a pick that is slow is skipped after 5 s). */
+    private fun playDjPicks(
+        play: org.oxycblt.auxio.playback.PlaybackViewModel,
+        picks: List<org.oxycblt.auxio.dj.DjMix.Pick>,
+    ) {
+        var started = false
+        val done = BooleanArray(picks.size)
+        fun step(i: Int) {
+            if (i >= picks.size) return
+            val advance: () -> Unit = {
+                if (!done[i]) {
+                    done[i] = true
+                    step(i + 1)
+                }
+            }
+            val handoff: (Song) -> Unit = { song ->
+                if (!done[i]) {
+                    if (!started) {
+                        started = true
+                        play.play(song, org.oxycblt.auxio.playback.PlaySong.ByItself)
+                    } else {
+                        play.addToQueue(song)
+                    }
+                }
+                advance()
+            }
+            when (val pick = picks[i]) {
+                is org.oxycblt.auxio.dj.DjMix.Pick.Local -> handoff(pick.song)
+                is org.oxycblt.auxio.dj.DjMix.Pick.Cloud -> {
+                    viewModelScope.launch {
+                        kotlinx.coroutines.delay(5000)
+                        advance()
+                    }
+                    if (!started) addYouTubeSong(pick.track, handoff)
+                    else queueYouTubeSongs(listOf(pick.track)) { handoff(it) }
+                }
+            }
+        }
+        step(0)
     }
 
     /** The songs of the library for (key, title, artist) entries of the statistics; the missing ones are skipped. */
@@ -866,6 +955,14 @@ constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val library = musicRepository.library ?: return@launch
             val favorites = library.playlists.firstOrNull { it.name.raw == favoritesName }
+            // The DJ learns from a new heart.
+            if (favorites?.songs?.any { it.uid == song.uid } != true) {
+                org.oxycblt.auxio.dj.DjTaste.liked(
+                    appContext,
+                    song.artists.firstOrNull()?.name?.resolve(appContext).orEmpty(),
+                    song.genres.firstOrNull()?.name?.resolve(appContext).orEmpty(),
+                )
+            }
             // A song that streams: the heart goes to the YouTube Music account too.
             if (song.uri.scheme == "yt") {
                 org.oxycblt.auxio.music.youtube.YtLikes.push(

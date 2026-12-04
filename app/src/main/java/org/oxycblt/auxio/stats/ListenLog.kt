@@ -55,6 +55,8 @@ object ListenLog {
                 .put("d", durMs)
                 .put("c", cloud)
                 .toString() + "\n"
+        // The DJ learns from every counted listen.
+        org.oxycblt.auxio.dj.DjTaste.played(context, key, artist, genre)
         val folder = dir(context)
         scope.launch {
             try {

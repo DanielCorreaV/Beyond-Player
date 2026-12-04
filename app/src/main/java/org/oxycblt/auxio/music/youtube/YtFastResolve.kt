@@ -146,6 +146,31 @@ internal object YtFastResolve {
         )
     }
 
+    /** True when the video is a live broadcast, false when not, null when YouTube did not say. Blocking. */
+    fun isLive(videoId: String): Boolean? =
+        try {
+            val body =
+                requestBody(visitorData())
+                    .put("videoId", videoId)
+                    .put("cpn", YoutubeParsingHelper.generateContentPlaybackNonce())
+                    .put("contentCheckOk", true)
+                    .put("racyCheckOk", true)
+            val url =
+                BASE_GAPIS +
+                    "player?prettyPrint=false&t=" +
+                    YoutubeParsingHelper.generateTParameter() +
+                    "&id=" +
+                    videoId
+            val details = JSONObject(post(url, body)).optJSONObject("videoDetails")
+            if (details == null) null
+            else
+                details.optBoolean("isLive") ||
+                    (details.optBoolean("isLiveContent") &&
+                        (details.optString("lengthSeconds").toLongOrNull() ?: 0L) <= 0L)
+        } catch (e: Exception) {
+            null
+        }
+
     /** The "who is asking" part of the request, copied from what NewPipe sends as the visionOS app. */
     private fun requestBody(visitorData: String?): JSONObject {
         val info = InnertubeClientRequestInfo.ofVisionOsClient()

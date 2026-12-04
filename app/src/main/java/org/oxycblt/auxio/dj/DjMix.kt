@@ -1,0 +1,217 @@
+package org.oxycblt.auxio.dj
+
+import android.content.Context
+import kotlin.math.roundToInt
+import org.oxycblt.auxio.music.resolve
+import org.oxycblt.auxio.music.youtube.ExploreGroup
+import org.oxycblt.auxio.music.youtube.ExploreItem
+import org.oxycblt.auxio.music.youtube.ExploreKind
+import org.oxycblt.auxio.music.youtube.YtAutoContinue
+import org.oxycblt.auxio.music.youtube.YtExplore
+import org.oxycblt.auxio.music.youtube.YtSession
+import org.oxycblt.auxio.music.youtube.YtTrack
+import org.oxycblt.musikr.Music
+import org.oxycblt.musikr.Song
+import timber.log.Timber as L
+
+/**
+ * The DJ's choice of songs. Mostly what you probably like, and some to discover: the share of discovery is
+ * high while it knows little about you and goes down to 30% as it learns, never lower.
+ */
+object DjMix {
+    const val MENU_ID = 0x0D1A0001
+    private const val DAY = 24L * 60 * 60 * 1000
+
+    /** One song of the mix, with the reason it was picked ([why]: fav, top, lib, likes, radio, popular). */
+    sealed class Pick(val why: String) {
+        class Local(val song: Song, why: String) : Pick(why)
+
+        class Cloud(val track: YtTrack, why: String, val seed: String = "") : Pick(why)
+    }
+
+    /** The key a song has in the statistics: yt:ID for songs from the internet, its id otherwise. */
+    fun keyOf(song: Song): String =
+        if (song.uri.scheme == "yt") "yt:" + song.uri.toString().removePrefix("yt://")
+        else song.uid.toString()
+
+    /** Share of discovery (percent) after [plays] listens: 80 at the start, 30 from about 200 on. */
+    fun explorePercent(plays: Int): Int =
+        (30 + 50 * (1.0 - (plays / 200.0).coerceAtMost(1.0))).roundToInt()
+
+    private fun artistOf(context: Context, song: Song) =
+        song.artists.firstOrNull()?.name?.resolve(context).orEmpty()
+
+    private fun genreOf(context: Context, song: Song) =
+        song.genres.firstOrNull()?.name?.resolve(context).orEmpty()
+
+    private val likedItem =
+        ExploreItem(ExploreKind.PLAYLIST, "Me gusta", "", "", null, browseId = "VLLM")
+
+    private fun likes(): List<YtTrack> =
+        try {
+            if (YtSession.authHeaders() == null) emptyList()
+            else (YtExplore.peekDetail(likedItem) ?: YtExplore.detail(likedItem, null)).tracks
+        } catch (e: Exception) {
+            L.w("DJ: no likes: " + e.message)
+            emptyList()
+        }
+
+    private fun radio(videoId: String): List<YtTrack> =
+        try {
+            YtExplore.detail(
+                    ExploreItem(ExploreKind.PLAYLIST, "", "", "", null, playlistId = "RDAMVM" + videoId),
+                    null,
+                )
+                .tracks
+        } catch (e: Exception) {
+            L.w("DJ: no radio for " + videoId + ": " + e.message)
+            emptyList()
+        }
+
+    private fun popular(): List<YtTrack> {
+        val out = ArrayList<YtTrack>()
+        for (group in listOf(ExploreGroup.CHARTS, ExploreGroup.TRENDING)) {
+            try {
+                for (section in YtExplore.load(group, null)) {
+                    for (item in section.items) {
+                        if (item.kind == ExploreKind.SONG) item.toTrack()?.let { out.add(it) }
+                    }
+                }
+            } catch (e: Exception) {
+                L.w("DJ: no explore: " + e.message)
+            }
+            if (out.size >= 30) break
+        }
+        return out
+    }
+
+    /** About [count] songs. Blocking: call from a background dispatcher. Empty when nothing could be found. */
+    fun build(
+        context: Context,
+        library: Collection<Song>,
+        favorites: Set<Music.UID>,
+        count: Int = 10,
+    ): List<Pick> {
+        val rnd = java.util.Random()
+        val plays = DjTaste.plays(context)
+        val percent = explorePercent(plays)
+        val wantDisc = (count * percent / 100.0).roundToInt().coerceIn(3, count)
+        val wantFam = count - wantDisc
+        val now = System.currentTimeMillis()
+
+        // 1. What you probably like, from the library.
+        class Scored(val song: Song, val score: Double, val artist: String, val fav: Boolean)
+        val scored = ArrayList<Scored>()
+        for (song in library) {
+            val artist = artistOf(context, song)
+            val last = DjTaste.lastPlayed(context, keyOf(song))
+            if (last != 0L && now - last < 2 * DAY) continue
+            val a = DjTaste.artist(context, artist)
+            if (a <= -3.0) continue
+            val fav = song.uid in favorites
+            val score =
+                a + 0.5 * DjTaste.genre(context, genreOf(context, song)) +
+                    (if (fav) 3.0 else 0.0) + rnd.nextDouble() * 1.5
+            scored.add(Scored(song, score, artist, fav))
+        }
+        scored.sortByDescending { it.score }
+        val fam = ArrayList<Pick>()
+        val perArtist = HashMap<String, Int>()
+        for (c in scored) {
+            if (fam.size >= wantFam) break
+            val k = DjTaste.key(c.artist)
+            if ((perArtist[k] ?: 0) >= 2) continue
+            perArtist[k] = (perArtist[k] ?: 0) + 1
+            val why = if (c.fav) "fav" else if (DjTaste.artist(context, c.artist) >= 3.0) "top" else "lib"
+            fam.add(Pick.Local(c.song, why))
+        }
+
+        val have = HashSet<String>()
+        for (song in library) {
+            if (song.uri.scheme == "yt") have.add(song.uri.toString().removePrefix("yt://"))
+        }
+        val libArtists = HashSet<String>()
+        for (song in library) libArtists.add(DjTaste.key(artistOf(context, song)))
+
+        // Little in the library: the Likes of the account fill the familiar part.
+        var likedTracks: List<YtTrack>? = null
+        if (fam.size < wantFam) {
+            likedTracks = likes().shuffled(rnd)
+            for (t in likedTracks) {
+                if (fam.size >= wantFam) break
+                val last = DjTaste.lastPlayed(context, "yt:" + t.videoId)
+                if (last != 0L && now - last < 2 * DAY) continue
+                if (have.add(t.videoId)) fam.add(Pick.Cloud(t, "mylikes"))
+            }
+        }
+
+        // 2. To discover: the radio of songs you like, then the Likes, then the Explore charts.
+        val disc = ArrayList<Pick>()
+        val discArtists = HashMap<String, Int>()
+        fun addDisc(t: YtTrack, why: String, seed: String, onlyNew: Boolean): Boolean {
+            if (t.videoId in have) return false
+            val k = DjTaste.key(t.artist)
+            if (onlyNew && (k in libArtists || k in DjTaste.knownArtists(context))) return false
+            if ((discArtists[k] ?: 0) >= 2) return false
+            have.add(t.videoId)
+            discArtists[k] = (discArtists[k] ?: 0) + 1
+            disc.add(Pick.Cloud(t, why, seed))
+            return true
+        }
+        val seeds = fam.take(3)
+        val radios = ArrayList<Pair<String, List<YtTrack>>>()
+        for (seed in seeds) {
+            when (seed) {
+                is Pick.Local ->
+                    radios.add(
+                        artistOf(context, seed.song) to
+                            YtAutoContinue.nextTracks(context, seed.song, have)
+                    )
+                is Pick.Cloud -> radios.add(seed.track.artist to radio(seed.track.videoId))
+            }
+        }
+        for (onlyNew in listOf(true, false)) {
+            for ((seedArtist, tracks) in radios) {
+                for (t in tracks) {
+                    if (disc.size >= wantDisc + 2) break
+                    addDisc(t, "radio", seedArtist, onlyNew)
+                }
+            }
+        }
+        if (disc.size < wantDisc) {
+            for (t in (likedTracks ?: likes()).shuffled(rnd)) {
+                if (disc.size >= wantDisc) break
+                addDisc(t, "likes", "", false)
+            }
+        }
+        if (disc.size < wantDisc) {
+            for (t in popular().shuffled(rnd)) {
+                if (disc.size >= wantDisc) break
+                addDisc(t, "popular", "", false)
+            }
+        }
+
+        // 3. Put them together: the discoveries spread out, not one after another.
+        val nDisc = minOf(disc.size, maxOf(wantDisc, count - fam.size))
+        val nFam = minOf(fam.size, count - nDisc)
+        val n = nDisc + nFam
+        if (n == 0) return emptyList()
+        val slot = BooleanArray(n)
+        for (k in 0 until nDisc) {
+            var pos = (((k + 0.5) * n) / nDisc).toInt() + rnd.nextInt(3) - 1
+            if (pos == 0 && nFam > 0 && percent < 70) pos = 1
+            pos = pos.coerceIn(0, n - 1)
+            while (slot[pos]) pos = (pos + 1) % n
+            slot[pos] = true
+        }
+        val out = ArrayList<Pick>()
+        var f = 0
+        var d = 0
+        for (i in 0 until n) {
+            if (slot[i] && d < nDisc) out.add(disc[d++]) else if (f < nFam) out.add(fam[f++])
+            else if (d < nDisc) out.add(disc[d++])
+        }
+        L.d("DJ mix: " + out.size + " songs, " + nDisc + " to discover (" + percent + "% wanted, " + plays + " listens)")
+        return out
+    }
+}

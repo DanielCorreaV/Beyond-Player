@@ -601,6 +601,8 @@ class ExoPlaybackStateHolder(
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         super.onPlayWhenReadyChanged(playWhenReady, reason)
+        // Play pressed while the DJ talks: the DJ goes quiet.
+        if (playWhenReady) org.oxycblt.auxio.dj.DjVoice.interrupt()
         updateStreamBuffering()
 
         updateCrossfade()
@@ -690,6 +692,7 @@ class ExoPlaybackStateHolder(
         player
             .createMessage { _, _ ->
                 if (player.currentMediaItem?.song?.uri == song.uri) {
+                    djCounted = true
                     val cloud = song.uri.scheme == "yt"
                     org.oxycblt.auxio.stats.ListenLog.record(
                         context,
@@ -810,6 +813,45 @@ class ExoPlaybackStateHolder(
             schedulePromotion(it)
             scheduleHistory(it)
         }
+        // The DJ: a song cut short by the person (next / another song of the queue) counts against its artist.
+        djSong?.let { prev ->
+            if (
+                !djCounted &&
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK &&
+                    android.os.SystemClock.elapsedRealtime() - djStartedAt >= 800L
+            ) {
+                org.oxycblt.auxio.dj.DjTaste.skipped(
+                    context,
+                    org.oxycblt.auxio.dj.DjMix.keyOf(prev),
+                    prev.artists.firstOrNull()?.name?.resolve(context).orEmpty(),
+                    prev.genres.firstOrNull()?.name?.resolve(context).orEmpty(),
+                )
+            }
+        }
+        djSong = mediaItem?.song
+        djStartedAt = android.os.SystemClock.elapsedRealtime()
+        djCounted = false
+        // The DJ may say something over the start of the songs of its mix.
+        mediaItem?.song?.let { s ->
+            org.oxycblt.auxio.dj.DjVoice.onSong(
+                context,
+                org.oxycblt.auxio.dj.DjMix.keyOf(s),
+                s.name.resolve(context),
+                s.artists.firstOrNull()?.name?.resolve(context).orEmpty(),
+                player.playWhenReady,
+                object : org.oxycblt.auxio.dj.DjVoice.Link {
+                    override fun same(): Boolean = player.currentMediaItem?.song?.uri == s.uri
+
+                    override fun pause() {
+                        player.playWhenReady = false
+                    }
+
+                    override fun resume() {
+                        player.playWhenReady = true
+                    }
+                },
+            )
+        }
         mediaItem?.song?.let { scheduleStats(it) }
         continueWithYouTube()
 
@@ -868,6 +910,10 @@ class ExoPlaybackStateHolder(
     }
 
     private var transitionAtMs = 0L
+    // The DJ: the song playing, when it began, and whether it already counted as listened to.
+    private var djSong: Song? = null
+    private var djStartedAt = 0L
+    private var djCounted = false
 
     private var retriedStream: android.net.Uri? = null
 

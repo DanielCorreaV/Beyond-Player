@@ -73,7 +73,7 @@ class ExploreFragment : Fragment() {
     ): View {
         val context = requireContext()
         val d = resources.displayMetrics.density
-        val adapter = ExploreRowAdapter(::onItemClick, ::load)
+        val adapter = ExploreRowAdapter(::onItemClick, ::load, onDj = ::startDj)
         rows = adapter
         return RecyclerView(context).apply {
             id = R.id.home_explore_recycler
@@ -162,6 +162,15 @@ class ExploreFragment : Fragment() {
         }
     }
 
+    /** The DJ's mix: 10 songs that start playing, mostly what you like and some to discover. */
+    private fun startDj() {
+        val c = context ?: return
+        android.widget.Toast.makeText(c, "Preparando tu mix…", android.widget.Toast.LENGTH_SHORT).show()
+        musicModel.startDjMix(playbackModel) { message ->
+            context?.let { x -> android.widget.Toast.makeText(x, message, android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
+
     private fun onItemClick(item: ExploreItem, siblings: List<ExploreItem>) {
         val track = item.toTrack()
         if (item.kind != ExploreKind.SONG || track == null) {
@@ -190,6 +199,9 @@ internal sealed interface ExploreRow {
 
     object Failed : ExploreRow
 
+    /** The card at the top with the DJ's mix. */
+    object Dj : ExploreRow
+
     /** The card at the top: sign in, or the signed-in state with sign out. */
     data class Account(val loggedIn: Boolean) : ExploreRow
 }
@@ -198,7 +210,13 @@ internal class ExploreRowAdapter(
     private val onItem: (ExploreItem, List<ExploreItem>) -> Unit,
     private val onRetry: () -> Unit,
     private val onAccount: () -> Unit = {},
+    private val onDj: (() -> Unit)? = null,
 ) : ListAdapter<ExploreRow, RecyclerView.ViewHolder>(DIFF) {
+    /** With the DJ on, its card goes first in whatever list comes. */
+    override fun submitList(list: List<ExploreRow>?) {
+        super.submitList(if (list == null || onDj == null) list else listOf(ExploreRow.Dj) + list)
+    }
+
     private val pool = RecyclerView.RecycledViewPool()
 
     override fun getItemViewType(position: Int) =
@@ -207,6 +225,7 @@ internal class ExploreRowAdapter(
             ExploreRow.Loading -> 1
             ExploreRow.Failed -> 2
             is ExploreRow.Account -> 3
+            ExploreRow.Dj -> 4
         }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -222,7 +241,7 @@ internal class ExploreRowAdapter(
                         setPadding((16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt(), (8 * d).toInt())
                     }
                 val inner =
-                    RecyclerView(context).apply {
+                    org.oxycblt.auxio.ui.ShelfRecyclerView(context).apply {
                         clipToPadding = false
                         setPadding((12 * d).toInt(), 0, (12 * d).toInt(), 0)
                         setRecycledViewPool(pool)
@@ -289,6 +308,92 @@ internal class ExploreRowAdapter(
                         addView(button)
                     }
                 AccountHolder(root, label, button)
+            }
+            4 -> {
+                val card = com.google.android.material.card.MaterialCardView(context)
+                val column =
+                    LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        val p = (16 * d).toInt()
+                        setPadding(p, p, p, p)
+                        addView(
+                            TextView(context).apply {
+                                setTextAppearance(
+                                    com.google.android.material.R.style.TextAppearance_Material3_TitleMedium
+                                )
+                                text = "Mix del DJ"
+                            }
+                        )
+                        addView(
+                            TextView(context).apply {
+                                setTextAppearance(
+                                    com.google.android.material.R.style.TextAppearance_Material3_BodySmall
+                                )
+                                text = "10 canciones para ti: lo que te gusta y algo nuevo por descubrir."
+                                alpha = 0.7f
+                            }
+                        )
+                        addView(
+                            MaterialButton(context).apply {
+                                text = "Empezar"
+                                setOnClickListener { onDj?.invoke() }
+                            },
+                            LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                                )
+                                .apply { topMargin = (8 * d).toInt() },
+                        )
+                    }
+                column.addView(
+                    MaterialButton(
+                            context,
+                            null,
+                            com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                        )
+                        .apply {
+                            text = "Voz del DJ: " + org.oxycblt.auxio.dj.DjVoice.levelName(context)
+                            setOnClickListener {
+                                org.oxycblt.auxio.dj.DjVoice.cycleLevel(context)
+                                text = "Voz del DJ: " + org.oxycblt.auxio.dj.DjVoice.levelName(context)
+                            }
+                        },
+                    LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                        .apply { topMargin = (4 * d).toInt() },
+                )
+                column.addView(
+                    MaterialButton(
+                            context,
+                            null,
+                            com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                        )
+                        .apply {
+                            text = "Probar voz (temporal)"
+                            setOnClickListener { org.oxycblt.auxio.dj.DjDebug.show(it.context) }
+                        },
+                    LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                        .apply { topMargin = (4 * d).toInt() },
+                )
+                card.addView(column)
+                card.cardElevation = 0f
+                card.strokeWidth = (1 * d).toInt()
+                card.setOnClickListener { onDj?.invoke() }
+                card.layoutParams =
+                    RecyclerView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                        .apply {
+                            val m = (16 * d).toInt()
+                            setMargins(m, (8 * d).toInt(), m, (4 * d).toInt())
+                        }
+                object : RecyclerView.ViewHolder(card) {}
             }
             else -> {
                 val label =
