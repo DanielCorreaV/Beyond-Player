@@ -38,6 +38,27 @@ object DjMix {
     fun explorePercent(plays: Int): Int =
         (30 + 50 * (1.0 - (plays / 200.0).coerceAtMost(1.0))).roundToInt()
 
+    /** What a mix is about: [kind] (seed, genre, likes, fav, popular, mixed), the [label] that fits "va de ..." and a [key]. */
+    class Theme(val kind: String, val label: String, val key: String)
+
+    /** The theme of a mix, from what it is made of. */
+    fun themeOf(context: Context, picks: List<Pick>): Theme {
+        val radio = picks.filterIsInstance<Pick.Cloud>().filter { it.why == "radio" && it.seed.isNotBlank() }
+        val seedTop = radio.groupBy { it.seed }.maxByOrNull { it.value.size }
+        if (seedTop != null && seedTop.value.size >= 3) {
+            return Theme("seed", "cosas cerca de " + seedTop.key, DjTaste.key(seedTop.key))
+        }
+        val genres = picks.filterIsInstance<Pick.Local>().map { genreOf(context, it.song) }.filter { it.isNotBlank() }
+        val g = genres.groupBy { DjTaste.key(it) }.maxByOrNull { it.value.size }
+        if (g != null && g.value.size >= 3) return Theme("genre", g.value.first().lowercase(), g.key)
+        if (picks.count { it.why == "likes" || it.why == "mylikes" } >= 4) {
+            return Theme("likes", "tus Me gusta de YouTube Music", "likes")
+        }
+        if (picks.count { it.why == "fav" || it.why == "top" } >= 5) return Theme("fav", "lo que más pones", "fav")
+        if (picks.count { it.why == "popular" } >= 3) return Theme("popular", "lo que suena ahora", "popular")
+        return Theme("mixed", "un poco de todo", "mixed")
+    }
+
     private fun artistOf(context: Context, song: Song) =
         song.artists.firstOrNull()?.name?.resolve(context).orEmpty()
 
@@ -91,6 +112,8 @@ object DjMix {
         library: Collection<Song>,
         favorites: Set<Music.UID>,
         count: Int = 10,
+        prev: Theme? = null,
+        continueTheme: Boolean = false,
     ): List<Pick> {
         val rnd = java.util.Random()
         val plays = DjTaste.plays(context)
@@ -98,11 +121,27 @@ object DjMix {
         val wantDisc = (count * percent / 100.0).roundToInt().coerceIn(3, count)
         val wantFam = count - wantDisc
         val now = System.currentTimeMillis()
+        // The theme: it goes on from the last mix (more as it learns) or changes (more while it explores).
+        var focusGenre = ""
+        if (prev != null && continueTheme && prev.kind == "genre") {
+            focusGenre = prev.key
+        } else {
+            val counts = HashMap<String, Int>()
+            for (song in library) {
+                val g = genreOf(context, song)
+                if (g.isNotBlank()) counts[DjTaste.key(g)] = (counts[DjTaste.key(g)] ?: 0) + 1
+            }
+            val cand = counts.filter { it.value >= 3 && it.key != prev?.key }.keys.toList()
+            if (cand.isNotEmpty() && rnd.nextDouble() < 0.6) focusGenre = cand[rnd.nextInt(cand.size)]
+        }
+        val focusArtist = if (prev != null && continueTheme && prev.kind == "seed") prev.key else ""
+        val avoidKey = if (prev != null && !continueTheme) prev.key else ""
 
         // 1. What you probably like, from the library.
         class Scored(val song: Song, val score: Double, val artist: String, val fav: Boolean)
         val scored = ArrayList<Scored>()
         for (song in library) {
+            if (DjSession.peek(keyOf(song)) != null) continue
             val artist = artistOf(context, song)
             val last = DjTaste.lastPlayed(context, keyOf(song))
             if (last != 0L && now - last < 2 * DAY) continue
@@ -111,7 +150,11 @@ object DjMix {
             val fav = song.uid in favorites
             val score =
                 a + 0.5 * DjTaste.genre(context, genreOf(context, song)) +
-                    (if (fav) 3.0 else 0.0) + rnd.nextDouble() * 1.5
+                    (if (fav) 3.0 else 0.0) + rnd.nextDouble() * 1.5 +
+                    (if (focusGenre.isNotEmpty() && DjTaste.key(genreOf(context, song)) == focusGenre) 4.0 else 0.0) +
+                    (if (focusArtist.isNotEmpty() && DjTaste.key(artist) == focusArtist) 3.0 else 0.0) -
+                    (if (avoidKey.isNotEmpty() &&
+                        (DjTaste.key(genreOf(context, song)) == avoidKey || DjTaste.key(artist) == avoidKey)) 3.0 else 0.0)
             scored.add(Scored(song, score, artist, fav))
         }
         scored.sortByDescending { it.score }
@@ -127,6 +170,7 @@ object DjMix {
         }
 
         val have = HashSet<String>()
+        for (k in DjSession.pendingKeys()) if (k.startsWith("yt:")) have.add(k.removePrefix("yt:"))
         for (song in library) {
             if (song.uri.scheme == "yt") have.add(song.uri.toString().removePrefix("yt://"))
         }

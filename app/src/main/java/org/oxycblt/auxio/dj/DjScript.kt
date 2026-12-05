@@ -28,10 +28,22 @@ object DjScript {
         val genre: String = "",
         val year: Int = 0,
         val durMs: Long = 0L,
+        /** "open" (start of a mix; closes the last one), "mid" (opinion + next song) or "quip" (short). */
+        val role: String = "mid",
+        /** Number of the mix, from 1. */
+        val mix: Int = 1,
+        val themeKind: String = "",
+        val themeLabel: String = "",
+        val prevThemeLabel: String = "",
+        /** The theme goes on from the previous mix. */
+        val similar: Boolean = false,
     )
 
 
     private val OPEN = listOf(
+        "Y ahora...| prepárate:| {title}.",
+        "¡Mira lo que viene!| {title},| de {artist}.",
+        "Ahora sí,| agárrate.| {artist}.",
         "^¡Atención!| Entra {artist}.",
         "Ahora sí,| {title}.|| Dale.",
         "Esto es {title},| de {artist}.| Escucha el arranque.",
@@ -174,6 +186,8 @@ object DjScript {
     )
 
     private val BOLD = listOf(
+        "Jajá,| no me mires así.",
+        "Ojo,| que esta la elegí con el corazón.",
         "Te lo advierto:| esta se pega.",
         "^¡Agárrate!",
         "Si esta no te mueve,| revisa que tengas pulso.",
@@ -264,17 +278,130 @@ object DjScript {
         "Ojo,| esta es una versión remix."
     )
 
+    private val SELF = listOf(
+        "^¡Muy buenas! Soy Beyond,| tu DJ de bolsillo.",
+        "Hola,| aquí Beyond.| Hoy el micrófono es mío.",
+        "Soy Beyond,| tu DJ.|| No cobro,| no duermo| y no me canso de poner música.",
+        "^¡Arrancamos!| Al mando de los platos,| yo:| Beyond.|| O sea,| tu teléfono con ínfulas.",
+        "Beyond al habla.| Siéntate,| que vamos a viajar sin salir de casa."
+    )
+    private val THEME_PRESENT = listOf(
+        "Esta tanda va de {theme}.",
+        "Hoy toca {theme}.",
+        "Para empezar,| {theme}.| Y no es casualidad.",
+        "^¡Tema de la tanda:| {theme}!",
+        "El plan:| {n} canciones| con {theme} de protagonista.",
+        "Voy con {theme},| y me juego el puesto."
+    )
+    private val FL_SEED = listOf(
+        "{theme}:| mismo universo,| otras voces.",
+        "Tú pones el rumbo,| yo conozco los atajos.",
+        "Si el artista te gusta,| te van a encantar sus vecinos."
+    )
+    private val FL_GENRE = listOf(
+        "Mucho {theme} para ti,| sin pedir permiso.",
+        "Tengo debilidad por el {theme}.| Ya lo notarás.",
+        "Nada como un buen rato de {theme}."
+    )
+    private val FL_LIKES = listOf(
+        "Todo sale de lo que marcaste con Me gusta.|| Tú pusiste el tema,| yo hago la fiesta.",
+        "Tus Me gusta mandan:| yo solo les doy orden."
+    )
+    private val FL_FAV = listOf(
+        "Son las que más pones.| Hoy no hay riesgos...| casi.",
+        "Tus clásicos de siempre,| con mi toque."
+    )
+    private val FL_POPULAR = listOf(
+        "Lo que está sonando por ahí.| No queremos quedarnos atrás.",
+        "Para estar al día,| sin salir de aquí."
+    )
+    private val FL_MIXED = listOf(
+        "Un poco de todo,| como en las buenas fiestas.",
+        "Sin etiquetas:| un poco de lo tuyo y un poco de sorpresa."
+    )
+    private val COMPOSITION = listOf(
+        "{n} canciones:| {f} de lo tuyo| y {d} para descubrir.",
+        "De las {n},| {d} son nuevas para ti.| Las demás,| viejas conocidas."
+    )
+    private val CLOSE_THEME = listOf(
+        "Qué bonito rato.| Gracias por escuchar.",
+        "Uf,| qué tanda.| Me quedo con ganas de más.",
+        "Y así cerramos {prevTheme}.",
+        "Se acabó la tanda de {prevTheme}.",
+        "Eso fue {prevTheme}.| Buen rato,| ¿no?",
+        "Hasta aquí {prevTheme}.",
+        "Fin de la tanda de {prevTheme}."
+    )
+    private val OPINION_THEME = listOf(
+        "Jajá,| qué rico quedó eso.",
+        "Me gustó cómo quedó.",
+        "Yo la volvería a poner.",
+        "Confieso que me emocioné un poco.",
+        "Para mí,| de lo mejor del día.",
+        "Se nota que tienes buen gusto,| eh."
+    )
+    private val SIMILAR = listOf(
+        "Mmm,| es que no me canso.| Seguimos con {theme}.",
+        "Como me gustó el rumbo,| seguimos con {theme}.",
+        "No cambio de tema:| más de {theme},| pero con sorpresas.",
+        "Sigo en la misma onda:| {theme},| con un giro.",
+        "Esto sigue por el mismo camino:| {theme},| un poquito más lejos."
+    )
+    private val OPINION_SIMILAR = listOf(
+        "Cuando algo funciona,| no se toca.| Solo se afina.",
+        "Misma línea,| otro nivel.",
+        "Es que contigo da gusto trabajar."
+    )
+    private val DIFFERENT = listOf(
+        "¡Ay,| qué ganas tenía de cambiar!",
+        "Pero toca cambiar:| ahora,| {theme}.",
+        "Hora de girar el volante:| nos vamos con {theme}.",
+        "Cambio de aires:| de {prevTheme} pasamos a {theme}.",
+        "^¡Plot twist!| Ahora,| {theme}."
+    )
+    private val OPINION_DIFFERENT = listOf(
+        "Lo sé,| el giro es grande.| Confía en mí.",
+        "Para que no te aburras.",
+        "Una de cal y otra de arena.",
+        "Si no te convence,| sáltala sin culpa."
+    )
+    private val SONG_OPINION = listOf(
+        "¡Ay,| {prevTitle}!| Se me eriza la piel.",
+        "Mmm...| {prevTitle}.| Esa me llega,| no te voy a mentir.",
+        "Jajá,| ¿escuchaste eso?| {prevArtist} no perdona.",
+        "Uf,| qué temazo.| {prevTitle}.",
+        "Se me puso la piel de gallina con {prevTitle}.",
+        "Esa de {prevArtist}...| ay,| me desarma.",
+        "Qué canción,| {prevTitle}.| De esas que no pasan de moda.",
+        "{prevArtist} siempre cumple.",
+        "Esa,| {prevTitle},| me puso de buen humor.",
+        "Confieso que {prevTitle} es de mis favoritas.",
+        "Ahí estuvo {prevArtist},| sin fallar.",
+        "Eso fue {prevTitle}.| No sé tú,| pero a mí se me quedó sonando.",
+        "Uf,| {prevTitle}.|| Qué manera de sonar.",
+        "_Esa,| {prevTitle},| pide un segundo de silencio.|| Ya.",
+        "{prevTitle}.| La recomiendo hasta a mis enemigos.",
+        "Si {prevTitle} no te gustó,| algo en tu vida necesita revisión."
+    )
+    private val QUIP = listOf(
+        "Sin tanto cuento:| {title}.",
+        "Rápido,| que viene {title}.",
+        "^¡{artist}!| Sin más.",
+        "Un segundo,| que esto es bueno:| {title}."
+    )
+
     private val recent = ArrayDeque<String>()
     private var lastGreetBucket = ""
 
-    private fun pick(key: String, list: List<String>, rnd: Random, vars: Map<String, String>): String {
+    private fun pick(key: String, list: List<String>, rnd: Random, vars: Map<String, String>, mood: String = ""): String {
         val candidates = list.indices.filter { (key + it) !in recent }.ifEmpty { list.indices.toList() }
         val i = candidates[rnd.nextInt(candidates.size)]
         recent.addLast(key + i)
         while (recent.size > 14) recent.removeFirst()
         var text = list[i]
         for ((k, v) in vars) text = text.replace("{" + k + "}", v)
-        return text
+        // The mood of the phrase (~ warm, * playful), unless it already has its own (^ energetic, _ calm).
+        return if (mood.isNotEmpty() && !text.startsWith("^") && !text.startsWith("_")) mood + text else text
     }
 
     private fun bucket(hour: Int) =
@@ -335,10 +462,20 @@ object DjScript {
         }
         if (cats.isEmpty()) return null
         val pickCat = cats[rnd.nextInt(cats.size)]
-        return pick(pickCat.first, pickCat.second, rnd, vars)
+        return pick(pickCat.first, pickCat.second, rnd, vars, "*")
     }
 
-    /** What to say over this song. Never empty. */
+    private fun flavor(kind: String): List<String> =
+        when (kind) {
+            "seed" -> FL_SEED
+            "genre" -> FL_GENRE
+            "likes" -> FL_LIKES
+            "fav" -> FL_FAV
+            "popular" -> FL_POPULAR
+            else -> FL_MIXED
+        }
+
+    /** What to say before this song. Never empty. */
     fun compose(c: Ctx, rnd: Random, forcePrev: Boolean = false): String {
         val vars =
             mapOf(
@@ -356,57 +493,85 @@ object DjScript {
                 "year" to c.year.toString(),
                 "age" to (if (c.year > 0) java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - c.year else 0).toString(),
                 "mins" to ((c.durMs + 30000L) / 60000L).toString(),
+                "theme" to c.themeLabel,
+                "prevTheme" to c.prevThemeLabel,
             )
         val b = bucket(c.hour)
         val parts = ArrayList<String>()
-        if (c.index == 0) {
-            parts.add(pick("I", INTRO, rnd, vars))
-            if (c.cold) parts.add(pick("IC", INTRO_COLD, rnd, vars))
-            if (rnd.nextDouble() < 0.5) {
-                parts.add(0, pick("G" + b, greeting(b), rnd, vars))
-                lastGreetBucket = b
+        when (c.role) {
+            "open" -> {
+                if (c.mix <= 1) {
+                    // The very first: greets, introduces himself, says the theme of the mix.
+                    if (rnd.nextDouble() < 0.6) {
+                        parts.add(pick("G" + b, greeting(b), rnd, vars))
+                        lastGreetBucket = b
+                    }
+                    parts.add(pick("SELF", SELF, rnd, vars, "*"))
+                    if (c.themeLabel.isNotBlank()) parts.add(pick("TH", THEME_PRESENT, rnd, vars, "^"))
+                    if (rnd.nextDouble() < 0.8) parts.add(pick("FL" + c.themeKind, flavor(c.themeKind), rnd, vars, "*"))
+                    if (c.cold) parts.add(pick("IC", INTRO_COLD, rnd, vars))
+                    else if (rnd.nextDouble() < 0.4) parts.add(pick("CO", COMPOSITION, rnd, vars))
+                } else {
+                    // Closes the mix that ended and starts the next one: same theme (an opinion) or a new one.
+                    if (c.prevThemeLabel.isNotBlank()) {
+                        parts.add(pick("CT", CLOSE_THEME, rnd, vars, "~"))
+                        if (rnd.nextDouble() < 0.7) parts.add(pick("OT", OPINION_THEME, rnd, vars, "~"))
+                    }
+                    if (c.similar) {
+                        parts.add(pick("SM", SIMILAR, rnd, vars, "^"))
+                        if (rnd.nextDouble() < 0.5) parts.add(pick("OS", OPINION_SIMILAR, rnd, vars, "*"))
+                    } else {
+                        parts.add(pick("DF", DIFFERENT, rnd, vars, "^"))
+                        if (rnd.nextDouble() < 0.5) parts.add(pick("OD", OPINION_DIFFERENT, rnd, vars, "*"))
+                        if (rnd.nextDouble() < 0.5) parts.add(pick("FL" + c.themeKind, flavor(c.themeKind), rnd, vars, "*"))
+                    }
+                }
+                parts.add(pick("O", OPEN, rnd, vars))
             }
-            return parts.joinToString(" ")
-        }
-        val discovery = DjSession.isDiscovery(c.why)
-        val remark: String? =
-            when (c.why) {
-                "fav" -> pick("F", FAV, rnd, vars)
-                "top" -> pick("T", TOP, rnd, vars)
-                "mylikes" -> pick("L", LIKES, rnd, vars)
-                "likes" -> pick("L", LIKES, rnd, vars)
-                "radio" -> if (c.seed.isNotBlank()) pick("R", RADIO, rnd, vars) else null
-                "popular" -> pick("P", POPULAR, rnd, vars)
-                "lib" ->
-                    if (c.days >= 14) pick("LO", LIB_OLD, rnd, vars)
-                    else if (c.days == -1) pick("FT", FIRST_TIME, rnd, vars)
-                    else null
-                else -> null
+            "quip" -> {
+                if (c.prevTitle.isNotBlank() && (forcePrev || rnd.nextDouble() < 0.4)) parts.add(pick("PV", PREV, rnd, vars, "~"))
+                parts.add(if (rnd.nextDouble() < 0.6) pick("Q", QUIP, rnd, vars, "*") else pick("O", OPEN, rnd, vars))
+                val fact = songRemark(c, rnd, vars)
+                if (fact != null && rnd.nextDouble() < 0.5) parts.add(fact)
+                if (rnd.nextDouble() < 0.2) parts.add(pick("BD", BOLD, rnd, vars, "*"))
             }
-        // The time: a greeting when the part of the day changes, now and then the clock.
-        if (b != lastGreetBucket && rnd.nextDouble() < 0.35) {
-            lastGreetBucket = b
-            parts.add(
-                if (c.weekend && rnd.nextDouble() < 0.4) pick("W", WEEKEND, rnd, vars)
-                else pick("G" + b, greeting(b), rnd, vars)
-            )
-        } else if (rnd.nextDouble() < 0.08) {
-            parts.add(clock(c.hour, c.minute))
+            else -> {
+                // The middle: an opinion about the song that just ended, then the next one.
+                if (b != lastGreetBucket && rnd.nextDouble() < 0.35) {
+                    lastGreetBucket = b
+                    parts.add(
+                        if (c.weekend && rnd.nextDouble() < 0.4) pick("W", WEEKEND, rnd, vars)
+                        else pick("G" + b, greeting(b), rnd, vars)
+                    )
+                } else if (rnd.nextDouble() < 0.08) {
+                    parts.add(clock(c.hour, c.minute))
+                }
+                if (c.prevTitle.isNotBlank()) {
+                    parts.add(pick("SO", SONG_OPINION, rnd, vars, "~"))
+                    if (rnd.nextDouble() < 0.3 && c.prevArtist != c.artist) parts.add(pick("BR", BRIDGE, rnd, vars, "*"))
+                }
+                parts.add(pick("O", OPEN, rnd, vars))
+                val remark: String? =
+                    when (c.why) {
+                        "fav" -> pick("F", FAV, rnd, vars, "~")
+                        "top" -> pick("T", TOP, rnd, vars, "~")
+                        "mylikes", "likes" -> pick("L", LIKES, rnd, vars, "~")
+                        "radio" -> if (c.seed.isNotBlank()) pick("R", RADIO, rnd, vars, "*") else null
+                        "popular" -> pick("P", POPULAR, rnd, vars)
+                        "lib" ->
+                            if (c.days >= 14) pick("LO", LIB_OLD, rnd, vars, "~")
+                            else if (c.days == -1) pick("FT", FIRST_TIME, rnd, vars, "*")
+                            else null
+                        else -> null
+                    }
+                if (remark != null && (DjSession.isDiscovery(c.why) || rnd.nextDouble() < 0.7)) parts.add(remark)
+                val fact = songRemark(c, rnd, vars)
+                if (fact != null && rnd.nextDouble() < 0.6) parts.add(fact)
+                if (rnd.nextDouble() < 0.2) parts.add(pick("BD", BOLD, rnd, vars, "*"))
+                if (c.today >= 5 && rnd.nextDouble() < 0.12) parts.add(pick("S", STAT, rnd, vars, "*"))
+                if (rnd.nextDouble() < 0.2) parts.add(pick("C", CLOSE, rnd, vars, "~"))
+            }
         }
-        if (c.prevTitle.isNotBlank()) {
-            val r = rnd.nextDouble()
-            if (forcePrev || r < 0.35) parts.add(0, pick("PV", PREV, rnd, vars))
-            else if (r < 0.5 && c.prevArtist != c.artist) parts.add(0, pick("BR", BRIDGE, rnd, vars))
-        }
-        if (rnd.nextDouble() < 0.85 || (parts.isEmpty() && remark == null)) parts.add(pick("O", OPEN, rnd, vars))
-        if (remark != null && (discovery || rnd.nextDouble() < 0.85)) parts.add(remark)
-        // A little about the song itself, and now and then a bold line.
-        val fact = songRemark(c, rnd, vars)
-        if (fact != null && rnd.nextDouble() < 0.6) parts.add(fact)
-        if (rnd.nextDouble() < 0.22) parts.add(pick("BD", BOLD, rnd, vars))
-        if (c.today >= 5 && rnd.nextDouble() < 0.15) parts.add(pick("S", STAT, rnd, vars))
-        if (rnd.nextDouble() < 0.25) parts.add(pick("C", CLOSE, rnd, vars))
-        if (c.index == c.total - 1) parts.add(pick("OU", OUTRO, rnd, vars))
         return if (parts.isEmpty()) pick("O", OPEN, rnd, vars) else parts.joinToString(" ")
     }
 }

@@ -305,11 +305,26 @@ constructor(
 
     /** The DJ's mix: about 10 songs, mostly what you like and some to discover. [say] gets a short message (main thread). */
     fun startDjMix(play: org.oxycblt.auxio.playback.PlaybackViewModel, say: (String) -> Unit) {
+        org.oxycblt.auxio.dj.DjSession.reset()
+        // When a mix is about to end the next one is built and joins the queue: the DJ keeps going.
+        org.oxycblt.auxio.dj.DjSession.onNeedMore = { buildDjMix(play, {}, true) }
+        buildDjMix(play, say, false)
+    }
+
+    private fun buildDjMix(
+        play: org.oxycblt.auxio.playback.PlaybackViewModel,
+        say: (String) -> Unit,
+        append: Boolean,
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             val library = musicRepository.library?.songs.orEmpty()
+            val prev = org.oxycblt.auxio.dj.DjSession.currentTheme()
+            // The more it explores, the more it changes the theme; as it learns, it stays on one longer.
+            val explore = org.oxycblt.auxio.dj.DjMix.explorePercent(org.oxycblt.auxio.dj.DjTaste.plays(appContext))
+            val cont = prev != null && java.util.Random().nextInt(100) >= explore
             val picks =
                 try {
-                    org.oxycblt.auxio.dj.DjMix.build(appContext, library, favoriteUids.value)
+                    org.oxycblt.auxio.dj.DjMix.build(appContext, library, favoriteUids.value, 10, prev, cont)
                 } catch (e: Exception) {
                     L.w("DJ mix failed: ${e.message}")
                     emptyList()
@@ -326,22 +341,27 @@ constructor(
             }
             withContext(Dispatchers.Main) {
                 if (picks.isEmpty()) {
-                    say("No pude armar el mix. Revisa tu conexión o añade música.")
+                    if (append) org.oxycblt.auxio.dj.DjSession.requestFailed()
+                    else say("No pude armar el mix. Revisa tu conexión o añade música.")
                 } else {
-                    say("Mix del DJ: " + picks.size + " canciones")
-                    org.oxycblt.auxio.dj.DjSession.start(appContext, picks)
-                    playDjPicks(play, picks)
+                    if (!append) say("Mix del DJ: " + picks.size + " canciones")
+                    val theme = org.oxycblt.auxio.dj.DjMix.themeOf(appContext, picks)
+                    org.oxycblt.auxio.dj.DjSession.add(appContext, picks, theme, cont)
+                    playDjPicks(play, picks, append)
                 }
             }
         }
     }
 
+
     /** The first pick starts playing, the others join the queue in order (a pick that is slow is skipped after 5 s). */
     private fun playDjPicks(
         play: org.oxycblt.auxio.playback.PlaybackViewModel,
         picks: List<org.oxycblt.auxio.dj.DjMix.Pick>,
+        append: Boolean = false,
     ) {
-        var started = false
+        // A mix that continues joins the queue: nothing starts by itself.
+        var started = append
         val done = BooleanArray(picks.size)
         fun step(i: Int) {
             if (i >= picks.size) return

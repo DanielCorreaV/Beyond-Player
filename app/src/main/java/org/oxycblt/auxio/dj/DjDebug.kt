@@ -16,28 +16,33 @@ import org.oxycblt.auxio.stats.ListenLog
 object DjDebug {
     private class Kind(
         val label: String,
-        val why: String,
-        val index: Int,
-        val cold: Boolean,
+        val role: String,
+        val why: String = "lib",
+        val mix: Int = 1,
+        val similar: Boolean = false,
+        val tk: String = "",
+        val tl: String = "",
+        val ptl: String = "",
         val seed: String = "",
         val days: Int = 3,
+        val cold: Boolean = false,
     )
 
     private class Line(val label: String, var res: DjProsody.Result, val info: String, val plain: String, val keys: List<String>)
 
     private val KINDS =
         listOf(
-            Kind("Apertura (cuenta nueva)", "lib", 0, true),
-            Kind("Apertura", "lib", 0, false),
-            Kind("Tu favorita", "fav", 2, false),
-            Kind("Artista de siempre", "top", 3, false),
-            Kind("Descubrir: radio", "radio", 4, false, "Bad Bunny"),
-            Kind("Descubrir: tus Me gusta", "likes", 5, false),
-            Kind("Descubrir: popular", "popular", 6, false),
-            Kind("Biblioteca olvidada", "lib", 7, false, "", 40),
-            Kind("Primera vez", "lib", 8, false, "", -1),
-            Kind("Biblioteca normal", "lib", 3, false),
-            Kind("Última del mix", "fav", 9, false),
+            Kind("Primer mix (cuenta nueva, tema: cerca de un artista)", "open", mix = 1, tk = "seed", tl = "cosas cerca de Bad Bunny", cold = true),
+            Kind("Primer mix (tema: género)", "open", mix = 1, tk = "genre", tl = "rock"),
+            Kind("Cierre + nuevo mix: SIGUE el tema", "open", mix = 2, similar = true, tk = "genre", tl = "rock", ptl = "rock"),
+            Kind("Cierre + nuevo mix: tema DISTINTO", "open", mix = 2, tk = "fav", tl = "lo que más pones", ptl = "cosas cerca de Bad Bunny"),
+            Kind("Mediados: tu favorita", "mid", why = "fav"),
+            Kind("Mediados: descubrir (radio)", "mid", why = "radio", seed = "Bad Bunny"),
+            Kind("Mediados: descubrir (tus Me gusta)", "mid", why = "likes"),
+            Kind("Mediados: popular", "mid", why = "popular"),
+            Kind("Mediados: biblioteca olvidada", "mid", why = "lib", days = 40),
+            Kind("Mediados: primera vez", "mid", why = "lib", days = -1),
+            Kind("Comentario corto (modo Habladora)", "quip"),
         )
 
     private val META =
@@ -90,7 +95,7 @@ object DjDebug {
                     artist = next.second,
                     why = k.why,
                     seed = k.seed,
-                    index = k.index,
+                    index = if (k.role == "open") 0 else 5,
                     total = 10,
                     nFam = 7,
                     nDisc = 3,
@@ -105,6 +110,12 @@ object DjDebug {
                     genre = sm.first,
                     year = sm.second,
                     durMs = sm.third,
+                    role = k.role,
+                    mix = k.mix,
+                    themeKind = k.tk,
+                    themeLabel = k.tl,
+                    prevThemeLabel = k.ptl,
+                    similar = k.similar,
                 )
             // Every other line always mentions the song before, to hear it.
             val raw = DjScript.compose(ctx, rnd, step % 2 == 1)
@@ -258,6 +269,22 @@ object DjDebug {
                 }
             }
 
+        val logView =
+            TextView(context).apply {
+                textSize = 11f
+                typeface = android.graphics.Typeface.MONOSPACE
+                alpha = 0.8f
+                this.text = DjVoice.eventLog()
+            }
+        column.addView(
+            outlined("Actualizar registro del DJ") { logView.text = DjVoice.eventLog() },
+            LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                )
+                .apply { topMargin = (12 * d).toInt() },
+        )
+        column.addView(logView)
         DjVoice.voiceLabel(app) { voiceInfo.text = "Voz: " + it }
         // The song before: the last one listened to, if there is one.
         Thread {
@@ -279,7 +306,7 @@ object DjDebug {
 
         MaterialAlertDialogBuilder(context)
             .setTitle("Probar voz del DJ (temporal)")
-            .setView(column)
+            .setView(android.widget.ScrollView(context).apply { addView(column) })
             .setNegativeButton("Cerrar", null)
             .setOnDismissListener { DjVoice.stop() }
             .show()

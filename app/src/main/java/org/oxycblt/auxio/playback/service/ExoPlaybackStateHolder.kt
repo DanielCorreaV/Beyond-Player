@@ -797,42 +797,8 @@ class ExoPlaybackStateHolder(
         }
     }
 
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-
-
-        super.onMediaItemTransition(mediaItem, reason)
-        // A new song: drop any lost-connection countdown and get the next YouTube song ready.
-        StreamLoss.clear()
-        updateStreamBuffering()
-        scheduleCount()
-
-        transitionAtMs = android.os.SystemClock.elapsedRealtime()
-
-        prefetchNextStream()
-        // A streaming song that was only queued joins the library once it plays.
-        mediaItem?.song?.takeIf { it.uri.scheme == "yt" }?.let {
-            schedulePromotion(it)
-            scheduleHistory(it)
-        }
-        // The DJ: a song cut short by the person (next / another song of the queue) counts against its artist.
-        djSong?.let { prev ->
-            if (
-                !djCounted &&
-                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK &&
-                    android.os.SystemClock.elapsedRealtime() - djStartedAt >= 800L
-            ) {
-                org.oxycblt.auxio.dj.DjTaste.skipped(
-                    context,
-                    org.oxycblt.auxio.dj.DjMix.keyOf(prev),
-                    prev.artists.firstOrNull()?.name?.resolve(context).orEmpty(),
-                    prev.genres.firstOrNull()?.name?.resolve(context).orEmpty(),
-                )
-            }
-        }
-        djSong = mediaItem?.song
-        djStartedAt = android.os.SystemClock.elapsedRealtime()
-        djCounted = false
-        // The DJ may say something over the start of the songs of its mix.
+    /** Tells the DJ that [mediaItem] started (a normal transition, or the player swap of the crossfade). */
+    private fun djAnnounce(mediaItem: MediaItem?) {
         mediaItem?.song?.let { s ->
             org.oxycblt.auxio.dj.DjVoice.onSong(
                 context,
@@ -869,6 +835,48 @@ class ExoPlaybackStateHolder(
                 },
             )
         }
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+
+
+        super.onMediaItemTransition(mediaItem, reason)
+        org.oxycblt.auxio.dj.DjVoice.log(
+            "transición (motivo " + reason + "): " + (mediaItem?.song?.let { it.name.resolve(context) } ?: "sin canción")
+        )
+        // A new song: drop any lost-connection countdown and get the next YouTube song ready.
+        StreamLoss.clear()
+        updateStreamBuffering()
+        scheduleCount()
+
+        transitionAtMs = android.os.SystemClock.elapsedRealtime()
+
+        prefetchNextStream()
+        // A streaming song that was only queued joins the library once it plays.
+        mediaItem?.song?.takeIf { it.uri.scheme == "yt" }?.let {
+            schedulePromotion(it)
+            scheduleHistory(it)
+        }
+        // The DJ: a song cut short by the person (next / another song of the queue) counts against its artist.
+        djSong?.let { prev ->
+            if (
+                !djCounted &&
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK &&
+                    android.os.SystemClock.elapsedRealtime() - djStartedAt >= 800L
+            ) {
+                org.oxycblt.auxio.dj.DjTaste.skipped(
+                    context,
+                    org.oxycblt.auxio.dj.DjMix.keyOf(prev),
+                    prev.artists.firstOrNull()?.name?.resolve(context).orEmpty(),
+                    prev.genres.firstOrNull()?.name?.resolve(context).orEmpty(),
+                )
+            }
+        }
+        djSong = mediaItem?.song
+        djStartedAt = android.os.SystemClock.elapsedRealtime()
+        djCounted = false
+        djAnnounce(mediaItem)
+
         mediaItem?.song?.let { scheduleStats(it) }
         continueWithYouTube()
 
@@ -1122,6 +1130,10 @@ class ExoPlaybackStateHolder(
         songFadeFactor = 0f
         applyVolume()
         p.playWhenReady = true
+        // The crossfade swap has no "song changed" event: the DJ is told here.
+        org.oxycblt.auxio.dj.DjVoice.log("cambio de reproductor (crossfade)")
+        djAnnounce(p.currentMediaItem)
+
 
         sleepTimer.onSongStarted()
         playbackManager.ack(this, StateAck.IndexMoved)

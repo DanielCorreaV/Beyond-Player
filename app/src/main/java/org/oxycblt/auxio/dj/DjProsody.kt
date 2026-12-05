@@ -24,6 +24,8 @@ object DjProsody {
         var pauseAfter = 0
         var energetic = false
         var calm = false
+        var warm = false
+        var playful = false
         var rate = 100
         var pitch = 0
         var pauseBefore = 0
@@ -166,8 +168,10 @@ object DjProsody {
         for (t in toks) {
             if (t.lead.contains("^")) t.energetic = true
             if (t.lead.contains("_")) t.calm = true
+            if (t.lead.contains("~")) t.warm = true
+            if (t.lead.contains("*")) t.playful = true
             if (t.trail.contains("||")) t.pauseAfter = 300 else if (t.trail.contains("|")) t.pauseAfter = 150
-            t.lead = t.lead.replace("^", "").replace("_", "")
+            t.lead = t.lead.replace("^", "").replace("_", "").replace("~", "").replace("*", "")
             t.trail = t.trail.replace("|", "")
             // Spoken, a comma is not a stop: most are skipped (one in five stays, as a light breath).
             if (pauses && (t.trail.contains(",") || t.trail.contains(";") || t.trail.contains(":")) && rnd.nextDouble() < 0.8) {
@@ -217,6 +221,8 @@ object DjProsody {
             val range = sentStart..i
             val energetic = ex || range.any { toks[it].energetic }
             val calm = !energetic && range.any { toks[it].calm }
+            val warm = !energetic && !calm && range.any { toks[it].warm }
+            val playful = range.any { toks[it].playful }
             if (energetic) {
                 for (j in range) {
                     toks[j].pitch += 6
@@ -228,11 +234,28 @@ object DjProsody {
                     toks[j].pitch -= 4
                     toks[j].rate -= 6
                 }
+            } else if (warm) {
+                // Warm: a bit lower and slower, smooth.
+                for (j in range) {
+                    toks[j].pitch -= 2
+                    toks[j].rate -= 4
+                }
+            }
+            if (playful) {
+                // Playful: brighter and a little quicker, with more melody.
+                for (j in range) {
+                    toks[j].pitch += 3
+                    toks[j].rate += 2
+                }
+                // A small pause before the punchline (the last two words).
+                val pj = range.last - 1
+                if (pauses && pj > range.first + 2 && toks[pj].pauseBefore == 0) toks[pj].pauseBefore = 90 + rnd.nextInt(70)
             }
             // Pitch contour of the sentence: a high start that settles, slow subtle ups and downs around a baseline
             // that drifts down, and (below) a nearly dry fall at the end.
             val n = range.last - range.first + 1
-            val peak = maxOf(6, 12 - 2 * sents.size)
+            val peak = (maxOf(6, 12 - 2 * sents.size) * (if (warm) 0.6f else 1f)).toInt()
+            val amp = if (playful) 6f else if (warm) 2.5f else 4f
             var wander = 0f
             for (j in range) {
                 val k = j - range.first
@@ -243,7 +266,7 @@ object DjProsody {
                     else -> 0f
                 }
                 val drift = if (n > 1) 3f - 7f * k / (n - 1) else 0f
-                wander = wander * 0.7f + (rnd.nextFloat() - 0.5f) * 4f
+                wander = wander * 0.7f + (rnd.nextFloat() - 0.5f) * amp
                 toks[j].pitch += (start + drift + wander).toInt()
             }
             if (q) {
@@ -258,10 +281,14 @@ object DjProsody {
                 t.pitch += 2
                 t.rate = 96
             } else {
-                // Nearly dry end: the last word drops and is not stretched; the one before eases down.
-                if (i - 1 >= sentStart) toks[i - 1].pitch -= 3
-                t.pitch = if (energetic) -4 else if (calm) -12 else -9
-                t.rate = 98
+                // The end falls over the last three words, softly: not a cut (warm ones fall the least).
+                if (i - 2 >= sentStart) toks[i - 2].pitch -= 1
+                if (i - 1 >= sentStart) {
+                    toks[i - 1].pitch -= 3
+                    toks[i - 1].rate = 97
+                }
+                t.pitch = if (energetic) -2 else if (calm) -9 else if (warm) -4 else -6
+                t.rate = if (warm) 92 else 95
             }
             sents.add(range)
             sentStart = i + 1
