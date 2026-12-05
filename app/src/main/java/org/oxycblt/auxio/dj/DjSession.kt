@@ -93,6 +93,7 @@ object DjSession {
             try {
                 if (p is DjMix.Pick.Local) {
                     genre = p.song.genres.firstOrNull()?.name?.resolve(context).orEmpty()
+                    if (genre.lowercase().let { it.contains("desconoc") || it.contains("unknown") }) genre = ""
                     val d = p.song.album.dates?.resolve(context)
                     year = d?.let { Regex("[0-9]{4}").find(it)?.value?.toIntOrNull() } ?: 0
                     dur = p.song.durationMs

@@ -63,6 +63,7 @@ object DjVoice {
         val t = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(java.util.Date())
         synchronized(events) {
             events.addLast(t + " " + msg)
+            android.util.Log.d("BeyondDJ", msg)
             while (events.size > 60) events.removeFirst()
         }
     }
@@ -417,7 +418,7 @@ object DjVoice {
                 prevThemeLabel = entry.prevTheme?.label.orEmpty(),
                 similar = entry.similar,
             )
-        val res = DjProsody.build(app, DjScript.compose(ctx, rnd), listOf(title, artist, pt, pa), rnd)
+        val res = DjProsody.build(app, DjScript.compose(ctx, rnd), listOf(DjScript.speakable(title, ""), DjScript.speakableArtist(artist, ""), DjScript.speakable(pt, ""), DjScript.speakableArtist(pa, "")), rnd)
         // The song waits (it keeps loading) until the DJ ends.
         log("habla (" + role + "): " + res.plain)
         talkStartedAt = android.os.SystemClock.elapsedRealtime()

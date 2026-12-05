@@ -46,7 +46,7 @@ object DjMix {
         val radio = picks.filterIsInstance<Pick.Cloud>().filter { it.why == "radio" && it.seed.isNotBlank() }
         val seedTop = radio.groupBy { it.seed }.maxByOrNull { it.value.size }
         if (seedTop != null && seedTop.value.size >= 3) {
-            return Theme("seed", "cosas cerca de " + seedTop.key, DjTaste.key(seedTop.key))
+            return Theme("seed", "cosas cerca de " + DjScript.speakableArtist(seedTop.key, "tus favoritos"), DjTaste.key(seedTop.key))
         }
         val genres = picks.filterIsInstance<Pick.Local>().map { genreOf(context, it.song) }.filter { it.isNotBlank() }
         val g = genres.groupBy { DjTaste.key(it) }.maxByOrNull { it.value.size }

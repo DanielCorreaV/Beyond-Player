@@ -284,6 +284,16 @@ object DjDebug {
                 )
                 .apply { topMargin = (12 * d).toInt() },
         )
+        column.addView(
+            outlined("Copiar registro") {
+                val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("DJ", DjVoice.eventLog()))
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
         column.addView(logView)
         DjVoice.voiceLabel(app) { voiceInfo.text = "Voz: " + it }
         // The song before: the last one listened to, if there is one.

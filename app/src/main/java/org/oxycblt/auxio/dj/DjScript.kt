@@ -465,6 +465,45 @@ object DjScript {
         return pick(pickCat.first, pickCat.second, rnd, vars, "*")
     }
 
+    /** Text without what is in brackets (credits, versions, "cv: ..."). */
+    private fun stripBrackets(s: String): String {
+        val sb = StringBuilder()
+        var depth = 0
+        for (ch in s) {
+            if (ch == '(' || ch == '（' || ch == '[' || ch == '【') depth++
+            else if (ch == ')' || ch == '）' || ch == ']' || ch == '】') {
+                if (depth > 0) depth--
+            } else if (depth == 0) sb.append(ch)
+        }
+        return sb.toString().replace("  ", " ").trim()
+    }
+
+    /** How much of the letters are of the alphabets a Spanish voice can read (Latin). */
+    private fun latinShare(s: String): Float {
+        val letters = s.filter { it.isLetter() }
+        if (letters.isEmpty()) return 0f
+        return letters.count { it.code < 0x250 }.toFloat() / letters.length
+    }
+
+    /** A title the voice can say: no credits, the readable half of "X - Y" titles, or [fallback] if it is not readable. */
+    fun speakable(s: String, fallback: String): String {
+        var t = stripBrackets(s)
+        if (t.contains(" - ")) t = t.split(" - ").maxByOrNull { latinShare(it) } ?: t
+        t = t.trim()
+        return if (t.isBlank() || latinShare(t) < 0.5f) fallback else t
+    }
+
+    /** An artist the voice can say: only the first of a list, no credits. */
+    fun speakableArtist(s: String, fallback: String): String {
+        var t = stripBrackets(s)
+        for (sep in listOf(",", ";", " & ", " feat", " ft.", " x ", " con ")) {
+            val i = t.indexOf(sep, ignoreCase = true)
+            if (i > 0) t = t.substring(0, i)
+        }
+        t = t.trim()
+        return if (t.isBlank() || latinShare(t) < 0.5f) fallback else t
+    }
+
     private fun flavor(kind: String): List<String> =
         when (kind) {
             "seed" -> FL_SEED
@@ -479,16 +518,16 @@ object DjScript {
     fun compose(c: Ctx, rnd: Random, forcePrev: Boolean = false): String {
         val vars =
             mapOf(
-                "title" to c.title,
-                "artist" to c.artist,
-                "seed" to c.seed,
+                "title" to speakable(c.title, "esta canción"),
+                "artist" to speakableArtist(c.artist, "este artista"),
+                "seed" to speakableArtist(c.seed, "ese artista"),
                 "today" to c.today.toString(),
                 "days" to c.days.toString(),
                 "n" to c.total.toString(),
                 "f" to c.nFam.toString(),
                 "d" to c.nDisc.toString(),
-                "prevTitle" to c.prevTitle,
-                "prevArtist" to c.prevArtist,
+                "prevTitle" to speakable(c.prevTitle, "la anterior"),
+                "prevArtist" to speakableArtist(c.prevArtist, "ese artista"),
                 "genre" to c.genre,
                 "year" to c.year.toString(),
                 "age" to (if (c.year > 0) java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - c.year else 0).toString(),

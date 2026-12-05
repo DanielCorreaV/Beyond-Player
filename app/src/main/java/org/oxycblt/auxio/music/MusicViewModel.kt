@@ -355,12 +355,74 @@ constructor(
 
 
     /** The first pick starts playing, the others join the queue in order (a pick that is slow is skipped after 5 s). */
+    /** A mix that continues: its songs join the end of the queue, one after the other, in order. */
+    private fun appendDjPicks(
+        play: org.oxycblt.auxio.playback.PlaybackViewModel,
+        picks: List<org.oxycblt.auxio.dj.DjMix.Pick>,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            var added = 0
+            for (pick in picks) {
+                var label = ""
+                try {
+                    val song: Song? =
+                        when (pick) {
+                            is org.oxycblt.auxio.dj.DjMix.Pick.Local -> {
+                                label = pick.song.name.resolve(appContext)
+                                pick.song
+                            }
+                            is org.oxycblt.auxio.dj.DjMix.Pick.Cloud -> {
+                                val original = pick.track
+                                label = original.title
+                                if (
+                                    original.durationSec < 0 &&
+                                        YtStreamResolver.durationOf(original.videoId) <= 0 &&
+                                        org.oxycblt.auxio.music.youtube.YtLive.check(original.videoId) == true
+                                ) {
+                                    null
+                                } else {
+                                    val track =
+                                        if (original.durationSec >= 0) original
+                                        else
+                                            original.copy(
+                                                durationSec =
+                                                    YtStreamResolver.durationOf(original.videoId).coerceAtLeast(0)
+                                            )
+                                    findYouTubeSong(track.videoId)
+                                        ?: run {
+                                            YtLibrary.stage(track)
+                                            YtLibrary.adoptCover(appContext, track)
+                                            YtLibrary.stagedRemoteSong(appContext, track.videoId)
+                                                ?.let { musicRepository.quickSong(it) }
+                                        }
+                                }
+                            }
+                        }
+                    if (song != null) {
+                        withContext(Dispatchers.Main) { play.addToQueue(song) }
+                        added++
+                    } else {
+                        org.oxycblt.auxio.dj.DjVoice.log("cola: no pude preparar " + label)
+                    }
+                } catch (e: Exception) {
+                    org.oxycblt.auxio.dj.DjVoice.log("cola: falló " + label + " (" + e.message + ")")
+                }
+            }
+            org.oxycblt.auxio.dj.DjVoice.log("cola: " + added + " de " + picks.size + " canciones añadidas al final")
+        }
+    }
+
     private fun playDjPicks(
         play: org.oxycblt.auxio.playback.PlaybackViewModel,
         picks: List<org.oxycblt.auxio.dj.DjMix.Pick>,
         append: Boolean = false,
     ) {
-        // A mix that continues joins the queue: nothing starts by itself.
+        // A mix that continues joins the end of the queue by itself, all in one job.
+        if (append) {
+            appendDjPicks(play, picks)
+            return
+        }
+
         var started = append
         val done = BooleanArray(picks.size)
         fun step(i: Int) {
