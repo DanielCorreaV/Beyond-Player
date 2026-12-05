@@ -33,6 +33,15 @@ object DjVoice {
         fun pause()
 
         fun resume()
+
+        /** Milliseconds left of the song that plays, -1 if unknown. */
+        fun remaining(): Long
+
+        /** The key of the next song of the queue, if any. */
+        fun nextKey(): String?
+
+        /** Volume factor of the DJ (1 = normal) on top of the others of the player. */
+        fun setDuck(f: Float)
     }
 
     private val rnd = Random()
@@ -43,7 +52,18 @@ object DjVoice {
     private val waiting = ArrayList<(TextToSpeech?) -> Unit>()
     private var active: Link? = null
     private var token = 0
-    private var lastSpokenIndex = -10
+    private var skipLeft = 0
+    private var watchToken = 0
+    private var faded = false
+    private const val FADE_MS = 4000L
+
+    /** Songs without comment between two comments: a few more or less, so it is never a fixed rhythm. */
+    private fun gapFor(level: Int): Int =
+        when (level) {
+            1 -> 6 + rnd.nextInt(3)
+            3 -> 1 + rnd.nextInt(2)
+            else -> 3 + rnd.nextInt(2)
+        }
     private var prevTitle = ""
     private var prevArtist = ""
 
@@ -53,6 +73,16 @@ object DjVoice {
     fun level(context: Context): Int = prefs(context).getInt(KEY, 2).coerceIn(0, 3)
 
     fun levelName(context: Context): String = LEVELS[level(context)]
+
+    /** Switches of the voice: "pron", "pauses", "ssml" (on by default) and "breath" (off by default). */
+    fun flag(app: Context, key: String): Boolean =
+        prefs(app).getBoolean(key, key != "breath")
+
+    fun toggle(app: Context, key: String): Boolean {
+        val v = !flag(app, key)
+        prefs(app).edit().putBoolean(key, v).apply()
+        return v
+    }
 
     /** Apagada > Poca > Normal > Habladora > Apagada. Returns the new name. */
     fun cycleLevel(context: Context): String {
@@ -132,8 +162,8 @@ object DjVoice {
         )
     }
 
-    /** Says [text] (one utterance) and calls [onEnd] when it ends or fails. A newer speech cancels this one. */
-    private fun say(app: Context, text: String, my: Int, onEnd: () -> Unit) {
+    /** Says the line (one utterance) and calls [onEnd] when it ends or fails. A newer speech cancels this one. */
+    private fun say(app: Context, res: DjProsody.Result, my: Int, onEnd: () -> Unit) {
         withTts(app) { t ->
             if (my != token) return@withTts
             if (t == null) {
@@ -142,6 +172,17 @@ object DjVoice {
             }
             configure(t, app)
             val id = "dj" + my
+            var retried = false
+            fun speakIt(txt: String): Boolean = t.speak(txt, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
+            fun fail() {
+                // The voice did not take the SSML: once more as plain text.
+                if (!retried && res.ssml) {
+                    retried = true
+                    if (!speakIt(res.plain)) onEnd()
+                } else {
+                    onEnd()
+                }
+            }
             t.setOnUtteranceProgressListener(
                 object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
@@ -152,15 +193,23 @@ object DjVoice {
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        if (utteranceId == id) main.post { if (my == token) onEnd() }
+                        if (utteranceId == id) main.post { if (my == token) fail() }
                     }
 
                     override fun onError(utteranceId: String?, errorCode: Int) {
-                        if (utteranceId == id) main.post { if (my == token) onEnd() }
+                        if (utteranceId == id) main.post { if (my == token) fail() }
                     }
                 }
             )
-            if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) onEnd()
+            val go = {
+                if (my == token && !speakIt(res.spoken)) fail()
+            }
+            if (flag(app, "breath")) {
+                val d = DjProsody.breath(app)
+                main.postDelayed({ go() }, d + 60L)
+            } else {
+                go()
+            }
         }
     }
 
@@ -176,9 +225,11 @@ object DjVoice {
 
     /** The person pressed play while the DJ was talking: the DJ stops, the song is already going. */
     fun interrupt() {
-        if (active != null) {
+        val a = active
+        if (a != null) {
             active = null
             stop()
+            a.setDuck(1f)
         }
     }
 
@@ -187,27 +238,82 @@ object DjVoice {
         val a = active ?: return
         active = null
         stop()
-        if (a.same()) a.resume()
+        if (a.same()) {
+            // The song comes in softly after the DJ.
+            a.setDuck(0f)
+            a.resume()
+            watch(a)
+            fadeIn(a, 1, watchToken)
+        } else {
+            a.setDuck(1f)
+        }
+    }
+
+    private fun fadeIn(a: Link, step: Int, w: Int) {
+        if (w != watchToken) return
+        if (step > 6) {
+            a.setDuck(1f)
+            return
+        }
+        a.setDuck(step / 6f)
+        main.postDelayed({ fadeIn(a, step + 1, w) }, 100L)
+    }
+
+    /**
+     * While a song plays: if the next one is going to have a DJ comment, the volume goes down progressively during
+     * the last 4 seconds, so the DJ comes in at the end of the song, not over it.
+     */
+    private fun watch(link: Link) {
+        val first = link.nextKey()
+        if (first == null || DjSession.peek(first) == null) return
+        val my = ++watchToken
+        fun tick() {
+            if (my != watchToken) return
+            val nk = link.nextKey()
+            val e = if (nk == null) null else DjSession.peek(nk)
+            val rem = link.remaining()
+            val will = e != null && (skipLeft <= 0 || e.index == e.total - 1)
+            if (will && rem in 0..FADE_MS) {
+                faded = true
+                link.setDuck(rem.toFloat() / FADE_MS)
+            } else if (faded) {
+                faded = false
+                link.setDuck(1f)
+            }
+            main.postDelayed({ tick() }, 150L)
+        }
+        main.postDelayed({ tick() }, 800L)
     }
 
     // ---- the interlude ----
 
-    /** A new song started (main thread). The DJ talks only before songs of its mix, once each. */
+    /**
+     * A new song started (main thread). The DJ talks before songs of its mix: every 4 or 5 songs in "Normal" (7-9 in
+     * "Poca", 2-3 in "Habladora"), always at the start and at the last one. The song before fades out during its last
+     * seconds, the DJ talks in the silence, and the song comes in softly.
+     */
     fun onSong(context: Context, key: String, title: String, artist: String, playing: Boolean, link: Link) {
         val app = context.applicationContext
         val wasTalking = active != null
         active = null
         stop()
+        watchToken++
+        faded = false
         val pt = prevTitle
         val pa = prevArtist
         prevTitle = title
         prevArtist = artist
-        fun quiet() {
-            // The previous interlude was cut by a skip and this song has nothing to say: let it play.
-            if (wasTalking) link.resume()
-        }
         val level = level(context)
-        if (level == 0 || !(playing || wasTalking)) return
+        if (level == 0 || !(playing || wasTalking)) {
+            link.setDuck(1f)
+            return
+        }
+        fun quiet() {
+            // No comment for this song (or the previous one was cut by a skip): it plays normally.
+            link.setDuck(1f)
+            if (wasTalking) link.resume()
+            watch(link)
+        }
         val entry = DjSession.take(key)
         if (entry == null) {
             quiet()
@@ -219,12 +325,12 @@ object DjVoice {
             return
         }
         val forced = entry.index == 0 || entry.index == entry.total - 1
-        var chance = CHANCE[level] + (if (DjSession.isDiscovery(entry.why)) 0.25 else 0.0)
-        if (entry.index == lastSpokenIndex + 1) chance = 0.0
-        if (!forced && rnd.nextDouble() >= chance) {
+        if (!forced && skipLeft > 0) {
+            skipLeft--
             quiet()
             return
         }
+        skipLeft = gapFor(level)
         val now = System.currentTimeMillis()
         val last = DjTaste.lastPlayed(context, key)
         val cal = Calendar.getInstance()
@@ -247,28 +353,30 @@ object DjVoice {
                 days = if (last == 0L) -1 else ((now - last) / DAY).toInt(),
                 prevTitle = pt,
                 prevArtist = pa,
+                genre = entry.genre,
+                year = entry.year,
+                durMs = entry.durMs,
             )
-        val text = plain(DjScript.compose(ctx, rnd))
-        lastSpokenIndex = entry.index
+        val res = DjProsody.build(app, DjScript.compose(ctx, rnd), listOf(title, artist, pt, pa), rnd)
         // The song waits (it keeps loading) until the DJ ends.
         active = link
         link.pause()
         val my = ++token
-        say(app, text, my) { finish(my) }
+        say(app, res, my) { finish(my) }
         main.postDelayed({ finish(my) }, 45_000L)
     }
 
     // ---- for the temporary test dialog ----
 
     /** Says a line right now, no player involved. */
-    fun speakTest(app: Context, text: String) {
+    fun speakTest(app: Context, res: DjProsody.Result) {
         val my = ++token
         try {
             tts?.stop()
         } catch (e: Exception) {
             // Nothing to do.
         }
-        say(app, plain(text), my) {}
+        say(app, res, my) {}
     }
 
     private fun describe(v: android.speech.tts.Voice?): String {

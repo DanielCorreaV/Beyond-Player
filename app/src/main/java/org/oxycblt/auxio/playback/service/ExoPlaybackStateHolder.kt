@@ -129,6 +129,7 @@ class ExoPlaybackStateHolder(
     // The player volume is the product of the crossfade and the sleep timer fade.
     private var songFadeFactor = 1f
     private var timerFadeFactor = 1f
+    private var djFadeFactor = 1f
     private var crossfadeJob: Job? = null
     private var boosted = false
     private var boostJob: Job? = null
@@ -849,6 +850,22 @@ class ExoPlaybackStateHolder(
                     override fun resume() {
                         player.playWhenReady = true
                     }
+
+                    override fun remaining(): Long {
+                        val d = player.duration
+                        return if (d == C.TIME_UNSET || d <= 0L) -1L else d - player.currentPosition
+                    }
+
+                    override fun nextKey(): String? {
+                        val i = player.nextMediaItemIndex
+                        return if (i < 0) null
+                        else player.getMediaItemAt(i).song?.let { org.oxycblt.auxio.dj.DjMix.keyOf(it) }
+                    }
+
+                    override fun setDuck(f: Float) {
+                        djFadeFactor = f
+                        applyVolume()
+                    }
                 },
             )
         }
@@ -1019,7 +1036,7 @@ class ExoPlaybackStateHolder(
     }
 
     private fun applyVolume() {
-        player.volume = songFadeFactor * timerFadeFactor
+        player.volume = songFadeFactor * timerFadeFactor * djFadeFactor
     }
 
     /**

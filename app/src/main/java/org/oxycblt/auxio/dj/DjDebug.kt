@@ -23,7 +23,7 @@ object DjDebug {
         val days: Int = 3,
     )
 
-    private class Line(val label: String, val text: String, val info: String)
+    private class Line(val label: String, var res: DjProsody.Result, val info: String, val plain: String, val keys: List<String>)
 
     private val KINDS =
         listOf(
@@ -38,6 +38,17 @@ object DjDebug {
             Kind("Primera vez", "lib", 8, false, "", -1),
             Kind("Biblioteca normal", "lib", 3, false),
             Kind("Última del mix", "fav", 9, false),
+        )
+
+    private val META =
+        listOf(
+            Triple("Rock", 1975, 355000L),
+            Triple("Reggaeton", 2020, 200000L),
+            Triple("Salsa", 1998, 280000L),
+            Triple("Pop", 2012, 140000L),
+            Triple("Electrónica", 2018, 330000L),
+            Triple("Balada", 2005, 260000L),
+            Triple("", 0, 0L),
         )
 
     private val NEXT =
@@ -71,6 +82,7 @@ object DjDebug {
             kindIdx++
             step++
             val next = NEXT[rnd.nextInt(NEXT.size)]
+            val sm = META[rnd.nextInt(META.size)]
             val cal = Calendar.getInstance()
             val ctx =
                 DjScript.Ctx(
@@ -90,25 +102,40 @@ object DjDebug {
                     days = k.days,
                     prevTitle = prev.first,
                     prevArtist = prev.second,
+                    genre = sm.first,
+                    year = sm.second,
+                    durMs = sm.third,
                 )
             // Every other line always mentions the song before, to hear it.
             val raw = DjScript.compose(ctx, rnd, step % 2 == 1)
+            val plain = raw
+            val keys = listOf(next.first, next.second, prev.first, prev.second)
             return Line(
                 k.label,
-                DjVoice.plain(raw),
+                DjProsody.build(app, plain, keys, rnd),
                 "Anterior: " + prev.first + " - " + prev.second + "  |  Siguiente: " + next.first + " - " + next.second,
+                plain,
+                keys,
             )
         }
 
         fun showLine() {
             val l = lines[pos]
             kind.text = "Línea " + (pos + 1) + " de " + lines.size + " - " + l.label
-            text.text = l.text
-            info.text = l.info
+            text.text = l.res.shown
+            info.text = l.info + (if (l.res.ssml) "  |  SSML" else "  |  texto plano")
         }
 
         fun speak() {
-            if (pos in lines.indices) DjVoice.speakTest(app, lines[pos].text)
+            if (pos in lines.indices) DjVoice.speakTest(app, lines[pos].res)
+        }
+
+        fun vary() {
+            if (pos !in lines.indices) return
+            val l = lines[pos]
+            l.res = DjProsody.build(app, l.plain, l.keys, rnd)
+            showLine()
+            speak()
         }
 
         fun go(delta: Int) {
@@ -171,6 +198,14 @@ object DjDebug {
                         .apply { topMargin = (4 * d).toInt() },
                 )
                 addView(
+                    outlined("Variar esta línea (pausas y tonos nuevos)") { vary() },
+                    LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                        .apply { topMargin = (4 * d).toInt() },
+                )
+                addView(
                     voiceInfo,
                     LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -196,6 +231,31 @@ object DjDebug {
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                     ),
                 )
+                fun flagLabel(name: String, key: String) = name + ": " + (if (DjVoice.flag(app, key)) "sí" else "no")
+                fun flagButton(name: String, key: String) =
+                    outlined(flagLabel(name, key)) { b ->
+                        DjVoice.toggle(app, key)
+                        b.text = flagLabel(name, key)
+                        vary()
+                    }
+                for (pair in listOf(
+                    listOf("Pronunciación" to "pron", "Pausas" to "pauses"),
+                    listOf("SSML (tono y ritmo)" to "ssml", "Respiración" to "breath"),
+                )) {
+                    val r =
+                        LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            for (f in pair) addView(flagButton(f.first, f.second), lp)
+                        }
+                    addView(
+                        r,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ),
+                    )
+                }
             }
 
         DjVoice.voiceLabel(app) { voiceInfo.text = "Voz: " + it }
