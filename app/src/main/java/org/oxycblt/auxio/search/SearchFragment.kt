@@ -181,6 +181,11 @@ class SearchFragment : ListFragment<Music, FragmentSearchBinding>() {
                         return@setOnTouchListener true
                     }
                 }
+                if (event.action == android.view.MotionEvent.ACTION_UP) {
+                    // A box that kept the focus after the keyboard was hidden does not ask for it again by itself.
+                    view.requestFocus()
+                    view.post { imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT) }
+                }
                 false
             }
 

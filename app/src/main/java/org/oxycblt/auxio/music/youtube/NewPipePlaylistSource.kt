@@ -43,6 +43,35 @@ class NewPipePlaylistSource : RemotePlaylistSource {
             val id =
                 parsePlaylistId(link)
                     ?: throw RemotePlaylistException("Link has no playlist ID: $link")
+            if (id == "LM") {
+                // The liked songs are private to the account: they come from the signed-in session, not from NewPipe.
+                try {
+                    val app = YtLibrary.context()
+                    val detail =
+                        YtExplore.detail(
+                            ExploreItem(ExploreKind.PLAYLIST, "Me gusta", "", "", null, browseId = "VLLM"),
+                            app?.let { java.io.File(it.cacheDir, "yt_explore") },
+                        )
+                    if (detail.tracks.isEmpty()) {
+                        throw RemotePlaylistException("No liked songs found (is the account signed in?)")
+                    }
+                    return@withContext RemotePlaylist(
+                        id = "LM",
+                        title = "Me gusta de YouTube Music",
+                        tracks =
+                            detail.tracks.map {
+                                RemoteTrack(it.videoId, it.title, it.artist, it.durationSec, it.thumbnailUrl)
+                            },
+                    )
+                } catch (e: RemotePlaylistException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw RemotePlaylistException(
+                        "Could not read the liked songs [" + e.message.orEmpty().take(120) + "]",
+                        e,
+                    )
+                }
+            }
             ensureInitialized()
             // YouTube Music playlists are regular YouTube playlists under the hood.
             val url = "https://www.youtube.com/playlist?list=$id"

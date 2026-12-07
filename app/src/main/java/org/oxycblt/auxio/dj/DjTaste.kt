@@ -60,7 +60,7 @@ object DjTaste {
         // First time: learn from what the statistics already hold.
         for (p in ListenLog.loadAll(context)) {
             bump(d.artists, key(p.artist), 1.0)
-            bump(d.genres, key(p.genre), 0.5)
+            
             d.cool[p.key] = p.t
             d.plays++
         }
@@ -109,7 +109,7 @@ object DjTaste {
     fun played(context: Context, songKey: String, artist: String, genre: String) =
         change(context) { d ->
             bump(d.artists, key(artist), 1.0)
-            bump(d.genres, key(genre), 0.5)
+            
             d.cool[songKey] = System.currentTimeMillis()
             d.plays++
         }
@@ -118,7 +118,7 @@ object DjTaste {
     fun skipped(context: Context, songKey: String, artist: String, genre: String) =
         change(context) { d ->
             bump(d.artists, key(artist), -1.5)
-            bump(d.genres, key(genre), -0.5)
+            
             d.cool[songKey] = System.currentTimeMillis()
         }
 

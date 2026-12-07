@@ -91,6 +91,7 @@ class AccountFragment : Fragment() {
                 onAccount = ::onAccountTap,
                 onPlay = { playList(tracks, 0) },
                 onDownload = ::downloadLiked,
+                onSave = ::saveLiked,
             )
         header = head
         val all = ConcatAdapter(head)
@@ -417,6 +418,20 @@ class AccountFragment : Fragment() {
         YtLoginSheet().show(childFragmentManager, "yt_login")
     }
 
+    /** Adds all the liked songs to the library, to stream. */
+    private fun saveLiked() {
+        val list = tracks
+        if (list.isEmpty()) return
+        val context = requireContext().applicationContext
+        Toast.makeText(context, "Añadiendo tus Me gusta a la biblioteca…", Toast.LENGTH_SHORT).show()
+        musicModel.addLikesToLibrary(list) { added, total ->
+            val message =
+                if (added == 0) "Tus " + total + " canciones con me gusta ya estaban en la biblioteca."
+                else "Añadí " + added + " canciones a tu biblioteca (" + (total - added) + " ya estaban)."
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun downloadLiked() {
         val list = tracks
         if (list.isEmpty()) return
@@ -469,6 +484,7 @@ private class AccountHeaderAdapter(
     private val onAccount: () -> Unit,
     private val onPlay: () -> Unit,
     private val onDownload: () -> Unit,
+    private val onSave: () -> Unit,
 ) : RecyclerView.Adapter<AccountHeaderAdapter.Holder>() {
     private var loggedIn = false
     private var showActions = false
@@ -547,7 +563,7 @@ private class AccountHeaderAdapter(
                     setText(R.string.lbl_yt_download_missing)
                     setOnClickListener { onDownload() }
                 }
-        val actions =
+        val actionsRow =
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(play)
@@ -558,6 +574,29 @@ private class AccountHeaderAdapter(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
                         )
                         .apply { marginStart = (8 * d).toInt() },
+                )
+            }
+        val save =
+            MaterialButton(
+                    context,
+                    null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                )
+                .apply {
+                    this.text = "Añadir a mi biblioteca"
+                    setOnClickListener { onSave() }
+                }
+        val actions =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(actionsRow)
+                addView(
+                    save,
+                    LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                        .apply { topMargin = (4 * d).toInt() },
                 )
             }
         val side = (16 * d).toInt()

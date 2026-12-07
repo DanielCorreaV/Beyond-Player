@@ -33,8 +33,8 @@ object DjDebug {
     private val KINDS =
         listOf(
             Kind("Primer mix (cuenta nueva, tema: cerca de un artista)", "open", mix = 1, tk = "seed", tl = "cosas cerca de Bad Bunny", cold = true),
-            Kind("Primer mix (tema: género)", "open", mix = 1, tk = "genre", tl = "rock"),
-            Kind("Cierre + nuevo mix: SIGUE el tema", "open", mix = 2, similar = true, tk = "genre", tl = "rock", ptl = "rock"),
+            Kind("Primer mix (tema: lo que más pones)", "open", mix = 1, tk = "fav", tl = "lo que más pones"),
+            Kind("Cierre + nuevo mix: SIGUE el tema", "open", mix = 2, similar = true, tk = "likes", tl = "tus Me gusta de YouTube Music", ptl = "tus Me gusta de YouTube Music"),
             Kind("Cierre + nuevo mix: tema DISTINTO", "open", mix = 2, tk = "fav", tl = "lo que más pones", ptl = "cosas cerca de Bad Bunny"),
             Kind("Mediados: tu favorita", "mid", why = "fav"),
             Kind("Mediados: descubrir (radio)", "mid", why = "radio", seed = "Bad Bunny"),
@@ -43,6 +43,7 @@ object DjDebug {
             Kind("Mediados: biblioteca olvidada", "mid", why = "lib", days = 40),
             Kind("Mediados: primera vez", "mid", why = "lib", days = -1),
             Kind("Comentario corto (modo Habladora)", "quip"),
+            Kind("Reacción: saltaste varias seguidas", "react"),
         )
 
     private val META =
@@ -107,7 +108,7 @@ object DjDebug {
                     days = k.days,
                     prevTitle = prev.first,
                     prevArtist = prev.second,
-                    genre = sm.first,
+                    
                     year = sm.second,
                     durMs = sm.third,
                     role = k.role,
@@ -116,6 +117,9 @@ object DjDebug {
                     themeLabel = k.tl,
                     prevThemeLabel = k.ptl,
                     similar = k.similar,
+                    source = org.oxycblt.auxio.dj.DjMix.source(context),
+                    skips = if (k.role == "react") 2 + rnd.nextInt(3) else 0,
+                    offline = !org.oxycblt.auxio.dj.DjMix.isOnline(context),
                 )
             // Every other line always mentions the song before, to hear it.
             val raw = DjScript.compose(ctx, rnd, step % 2 == 1)
@@ -234,6 +238,7 @@ object DjDebug {
                         )
                         addView(outlined(DjVoice.rateLabel(app)) { b -> b.text = DjVoice.stepRate(app) }, lp)
                         addView(outlined(DjVoice.pitchLabel(app)) { b -> b.text = DjVoice.stepPitch(app) }, lp)
+                        addView(outlined(DjVoice.gainLabel(app)) { b -> b.text = DjVoice.stepGain(app) }, lp)
                     }
                 addView(
                     row2,

@@ -26,7 +26,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+
 import kotlinx.coroutines.withContext
 
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -277,6 +279,21 @@ constructor(
 
     /** Rebuild from the saved cache (fast); a full scan only when there is no cache yet. */
 
+    /**
+     * Adds the liked songs of the account to the library (as songs to stream). [onDone] gets how many were new and how many
+     * there were.
+     */
+    fun addLikesToLibrary(tracks: List<YtTrack>, onDone: (added: Int, total: Int) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val added = YtLibrary.addAll(tracks)
+            if (added > 0) {
+                YtLibrary.ensureCovers(appContext)
+                refreshYouTubeLibrary()
+            }
+            withContext(Dispatchers.Main) { onDone(added, tracks.size) }
+        }
+    }
+
     /** Saves a cloud song to the library (not only staged) and hands over the library song once it exists. */
     fun saveYouTubeSong(track: YtTrack, onReady: (Song) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -308,7 +325,74 @@ constructor(
         org.oxycblt.auxio.dj.DjSession.reset()
         // When a mix is about to end the next one is built and joins the queue: the DJ keeps going.
         org.oxycblt.auxio.dj.DjSession.onNeedMore = { buildDjMix(play, {}, true) }
+        org.oxycblt.auxio.dj.DjVoice.warmUp(appContext)
+        org.oxycblt.auxio.dj.DjVoice.setPreparing(true)
         buildDjMix(play, say, false)
+    }
+
+    private class PreparedDj(val picks: List<org.oxycblt.auxio.dj.DjMix.Pick>, val src: Int, val offline: Boolean, val at: Long)
+
+    @Volatile private var preparedDj: PreparedDj? = null
+    @Volatile private var preparingDj = false
+
+    /**
+     * Gets the first mix ready in the background (the songs, the cover and the stream address of the first one, the voice
+     * engine), so "Empezar" does not wait. Cheap to call again: it does nothing when a fresh mix for this source is ready.
+     */
+    fun prepareDjMix() {
+        val src = org.oxycblt.auxio.dj.DjMix.source(appContext)
+        val offline = !org.oxycblt.auxio.dj.DjMix.isOnline(appContext) || src == 1
+        val cur = preparedDj
+        if (preparingDj) return
+        if (cur != null && cur.src == src && cur.offline == offline && System.currentTimeMillis() - cur.at < 30 * 60 * 1000L) return
+        preparingDj = true
+        org.oxycblt.auxio.dj.DjVoice.warmUp(appContext)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                var waited = 0
+                while (musicRepository.library == null && waited < 30) {
+                    delay(1000)
+                    waited++
+                }
+                val library = musicRepository.library?.songs.orEmpty()
+                val t0 = android.os.SystemClock.elapsedRealtime()
+            var usedPrepared = false
+            val picks =
+                    try {
+                        org.oxycblt.auxio.dj.DjMix.build(appContext, library, favoriteUids.value, 10, null, false, offline, System.currentTimeMillis() + 6000, src)
+                    } catch (e: Exception) {
+                        L.w("DJ prepare failed: ${e.message}")
+                        emptyList()
+                    }
+                if (picks.isNotEmpty()) {
+                    (picks.first() as? org.oxycblt.auxio.dj.DjMix.Pick.Cloud)?.let { p ->
+                        try {
+                            p.track.thumbnailUrl?.let { org.oxycblt.auxio.music.youtube.YtCovers.fetch(appContext, it) }
+                            YtStreamResolver.prefetch(Uri.parse("yt://" + p.track.videoId))
+                        } catch (e: Exception) {
+                            // The first song just takes a little longer later.
+                        }
+                    }
+                    preparedDj = PreparedDj(picks, src, offline, System.currentTimeMillis())
+                    org.oxycblt.auxio.dj.DjVoice.log(
+                        "mix preparado: " + picks.size + " canciones en " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms"
+                    )
+                }
+            } catch (e: Exception) {
+                L.w("DJ prepare failed: ${e.message}")
+            } finally {
+                preparingDj = false
+            }
+        }
+    }
+
+    /** The mix prepared earlier, if it is still good for this source and connection (it is used only once). */
+    private fun takePreparedDj(src: Int, offline: Boolean, append: Boolean): List<org.oxycblt.auxio.dj.DjMix.Pick>? {
+        if (append) return null
+        val p = preparedDj ?: return null
+        preparedDj = null
+        if (p.src != src || p.offline != offline || System.currentTimeMillis() - p.at > 30 * 60 * 1000L) return null
+        return p.picks
     }
 
     private fun buildDjMix(
@@ -316,23 +400,56 @@ constructor(
         say: (String) -> Unit,
         append: Boolean,
     ) {
+        // While it works, a word now and then so it does not feel stuck.
+        val hint =
+            if (append) null
+            else
+                viewModelScope.launch {
+                    kotlinx.coroutines.delay(2500)
+                    say("Buscando canciones para ti…")
+                    kotlinx.coroutines.delay(3500)
+                    say("Ya casi, afinando el mix…")
+                }
         viewModelScope.launch(Dispatchers.IO) {
             val library = musicRepository.library?.songs.orEmpty()
             val prev = org.oxycblt.auxio.dj.DjSession.currentTheme()
             // The more it explores, the more it changes the theme; as it learns, it stays on one longer.
             val explore = org.oxycblt.auxio.dj.DjMix.explorePercent(org.oxycblt.auxio.dj.DjTaste.plays(appContext))
             val cont = prev != null && java.util.Random().nextInt(100) >= explore
+            val noNet = !org.oxycblt.auxio.dj.DjMix.isOnline(appContext)
+            val src = org.oxycblt.auxio.dj.DjMix.source(appContext)
+            var usedPrepared = false // build: prepared mix used
+            // Only the phone: with the source set to the phone, or when there is no connection.
+            val offline = noNet || src == 1
+            val t0 = android.os.SystemClock.elapsedRealtime()
             val picks =
                 try {
-                    org.oxycblt.auxio.dj.DjMix.build(appContext, library, favoriteUids.value, 10, prev, cont)
+                    takePreparedDj(src, offline, append)?.also { usedPrepared = true }
+                        ?: org.oxycblt.auxio.dj.DjMix.build(appContext, library, favoriteUids.value, 10, prev, cont, offline, System.currentTimeMillis() + 6000, src)
                 } catch (e: Exception) {
                     L.w("DJ mix failed: ${e.message}")
                     emptyList()
                 }
-            // The small covers of the songs to discover, all at once (a slow one does not hold the mix back).
-            kotlinx.coroutines.withTimeoutOrNull(6000) {
+            org.oxycblt.auxio.dj.DjVoice.log(
+                "mix: " + picks.size + " canciones en " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms (" +
+                    (if (offline) "sin conexión" else "internet") + (if (usedPrepared) ", preparado" else "") + ")"
+            )
+            // Only the cover of the first song is waited for (briefly); the others load while the music plays.
+            val firstCloud = picks.firstOrNull() as? org.oxycblt.auxio.dj.DjMix.Pick.Cloud
+            if (firstCloud != null) {
+                // The download blocks, so it runs on its own and only the waiting has a limit.
+                val first =
+                    viewModelScope.async(Dispatchers.IO) {
+                        firstCloud.track.thumbnailUrl?.let { url ->
+                            org.oxycblt.auxio.music.youtube.YtCovers.fetch(appContext, url)
+                        }
+                    }
+                kotlinx.coroutines.withTimeoutOrNull(1500) { first.await() }
+            }
+            val restClouds = picks.filterIsInstance<org.oxycblt.auxio.dj.DjMix.Pick.Cloud>().filter { it !== firstCloud }
+            viewModelScope.launch(Dispatchers.IO) {
                 kotlinx.coroutines.coroutineScope {
-                    picks.filterIsInstance<org.oxycblt.auxio.dj.DjMix.Pick.Cloud>().forEach { p ->
+                    restClouds.forEach { p ->
                         p.track.thumbnailUrl?.let { url ->
                             launch { org.oxycblt.auxio.music.youtube.YtCovers.fetch(appContext, url) }
                         }
@@ -340,14 +457,24 @@ constructor(
                 }
             }
             withContext(Dispatchers.Main) {
+                hint?.cancel()
+                if (picks.isEmpty() && !append) org.oxycblt.auxio.dj.DjVoice.setPreparing(false)
                 if (picks.isEmpty()) {
                     if (append) org.oxycblt.auxio.dj.DjSession.requestFailed()
-                    else say("No pude armar el mix. Revisa tu conexión o añade música.")
+                    else say(if (noNet) "Sin conexión y sin música en el teléfono: no hay con qué armar el mix." else if (src == 1) "No hay música en el teléfono para armar el mix. Puedes cambiar el origen en Configuración › DJ." else "No pude armar el mix. Revisa tu conexión o añade música.")
                 } else {
-                    if (!append) say("Mix del DJ: " + picks.size + " canciones")
+                    if (!append) say(if (offline) (if (noNet) "Sin conexión: " else "Solo tu teléfono: ") + (if (picks.size < 10) "hay " + picks.size + " canciones. " else "mix con tu música. ") + "Arrancando…" else if (src == 2) "Solo de internet: " + picks.size + " canciones. Arrancando…" else "Mix listo: " + picks.size + " canciones. Arrancando…")
+                    if (!append) org.oxycblt.auxio.dj.DjVoice.goOnAir()
                     val theme = org.oxycblt.auxio.dj.DjMix.themeOf(appContext, picks)
                     org.oxycblt.auxio.dj.DjSession.add(appContext, picks, theme, cont)
                     playDjPicks(play, picks, append)
+                    // The mix for the next time gets ready a little later, so it does not slow down what plays now.
+                    if (!append) {
+                        viewModelScope.launch {
+                            delay(25000)
+                            prepareDjMix()
+                        }
+                    }
                 }
             }
         }

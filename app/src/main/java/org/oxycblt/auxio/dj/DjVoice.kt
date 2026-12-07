@@ -42,6 +42,9 @@ object DjVoice {
 
         /** Volume factor of the DJ (1 = normal) on top of the others of the player. */
         fun setDuck(f: Float)
+
+        /** True while the next song has a DJ comment: the player must not crossfade out of this song. */
+        fun holdCrossfade(hold: Boolean)
     }
 
     private val rnd = Random()
@@ -51,6 +54,74 @@ object DjVoice {
     private var lang = "es"
     private val waiting = ArrayList<(TextToSpeech?) -> Unit>()
     private var active: Link? = null
+        set(v) {
+            field = v
+            refreshState()
+        }
+
+    // ---- state shown on the DJ card: 0 off, 1 preparing, 2 talking, 3 on the air ----
+    @Volatile var state = 0
+        private set
+    private var airOn = false
+    private var preparing = false
+    private val stateListeners = ArrayList<(Int) -> Unit>()
+
+    fun addStateListener(l: (Int) -> Unit) {
+        stateListeners.add(l)
+    }
+
+    fun removeStateListener(l: (Int) -> Unit) {
+        stateListeners.remove(l)
+    }
+
+    private fun refreshState() {
+        main.post {
+            val s = if (preparing) 1 else if (active != null) 2 else if (airOn) 3 else 0
+            if (s != state) {
+                state = s
+                for (l in ArrayList(stateListeners)) l(s)
+            }
+        }
+    }
+
+    fun setPreparing(v: Boolean) {
+        preparing = v
+        refreshState()
+    }
+
+    /** A mix started: the DJ is on the air. */
+    fun goOnAir() {
+        airOn = true
+        preparing = false
+        refreshState()
+    }
+
+    /** The person stops the DJ: no more comments or mixes; the song that plays goes on. */
+    fun goOffAir() {
+        airOn = false
+        preparing = false
+        DjSession.reset()
+        val a = active
+        active = null
+        stop()
+        watchToken++
+        if (a != null && a.same()) {
+            a.setDuck(1f)
+            a.resume()
+        }
+        refreshState()
+    }
+
+    // ---- skips of the person ----
+    private var pendingSkip = false
+    private var songStartedAt = 0L
+    private var skipStreak = 0
+    private var lastReactAt = 0L
+
+    /** The player says whether the next song comes from the person skipping (called just before onSong). */
+    fun noteSkip(skipped: Boolean) {
+        pendingSkip = skipped
+    }
     private var token = 0
     private var lastLevel = 0
     private var talkStartedAt = 0L
@@ -123,6 +194,11 @@ object DjVoice {
 
     // ---- the engine ----
 
+    /** Starts the voice engine ahead of time, so the first comment does not wait for it. */
+    fun warmUp(app: Context) {
+        withTts(app.applicationContext) { }
+    }
+
     private fun withTts(app: Context, block: (TextToSpeech?) -> Unit) {
         val t = tts
         if (t != null && ready) {
@@ -192,8 +268,25 @@ object DjVoice {
             }
             configure(t, app)
             val id = "dj" + my
+            var spokeAt = 0L
+            val params = android.os.Bundle()
+            releaseGain()
+            val gain = prefs(app).getInt("gain", 1500)
+            if (gain > 0) {
+                try {
+                    val sid = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
+                    params.putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, sid)
+                    val e = android.media.audiofx.LoudnessEnhancer(sid)
+                    e.setTargetGain(gain)
+                    e.enabled = true
+                    enhancer = e
+                    log("volumen +" + gain / 100 + " dB")
+                } catch (ex: Exception) {
+                    log("sin refuerzo de volumen: " + ex.message)
+                }
+            }
             var retried = false
-            fun speakIt(txt: String): Boolean = t.speak(txt, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
+            fun speakIt(txt: String): Boolean = t.speak(txt, TextToSpeech.QUEUE_FLUSH, params, id) == TextToSpeech.SUCCESS
             fun fail() {
                 // The voice did not take the SSML: once more as plain text.
                 log("la voz falló" + (if (!retried && res.ssml) ": reintento en texto plano" else ""))
@@ -206,10 +299,14 @@ object DjVoice {
             }
             t.setOnUtteranceProgressListener(
                 object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
+                    override fun onStart(utteranceId: String?) {
+                        if (utteranceId == id) {
+                            log("la voz empezó tras " + (android.os.SystemClock.elapsedRealtime() - spokeAt) + " ms")
+                        }
+                    }
 
                     override fun onDone(utteranceId: String?) {
-                        if (utteranceId == id) main.post { if (my == token) onEnd() }
+                        if (utteranceId == id) main.post { releaseGain(); if (my == token) onEnd() }
                     }
 
                     @Deprecated("Deprecated in Java")
@@ -223,6 +320,7 @@ object DjVoice {
                 }
             )
             val go = {
+                spokeAt = android.os.SystemClock.elapsedRealtime()
                 if (my == token && !speakIt(res.spoken)) fail()
             }
             if (flag(app, "breath")) {
@@ -236,6 +334,7 @@ object DjVoice {
 
     /** Quiet now, whatever was being said. */
     fun stop() {
+        releaseGain()
         token++
         try {
             tts?.stop()
@@ -303,16 +402,22 @@ object DjVoice {
         val first = link.nextKey()
         if (first == null || DjSession.peek(first) == null) return
         val my = ++watchToken
+        var held = false
         fun tick() {
             if (my != watchToken) return
             val nk = link.nextKey()
             val e = if (nk == null) null else DjSession.peek(nk)
             val rem = link.remaining()
             val will = e != null && roleOf(lastLevel, e) != null
+            if (will != held) {
+                held = will
+                link.holdCrossfade(will)
+            }
             if (will && rem in 0..FADE_MS) {
                 faded = true
                 link.setDuck(rem.toFloat() / FADE_MS)
-            } else if (faded) {
+            } else if (faded && rem > FADE_MS + 1500) {
+                // Far from the end again (the bar was moved back): normal volume. An unknown moment changes nothing.
                 faded = false
                 link.setDuck(1f)
             }
@@ -334,17 +439,23 @@ object DjVoice {
         DjSession.peek(key)?.let { DjSession.maybeRequestMore(it) }
         // The same song reported twice in a row (the player re-announces it) must not cancel the DJ talking about it.
         val nowMs = android.os.SystemClock.elapsedRealtime()
+        val skipped = pendingSkip
+        pendingSkip = false
         if (key == lastKey && (active != null || nowMs - lastAt < 3000L)) {
             log("repetido: " + title + " (ignoro)")
             return
         }
         lastKey = key
         lastAt = nowMs
+        // Skipping songs one after another (each heard less than 25 seconds) is counted.
+        if (skipped && nowMs - songStartedAt < 25_000L) skipStreak++ else skipStreak = 0
+        songStartedAt = nowMs
         val wasTalking = active != null
         active = null
         stop()
         watchToken++
         faded = false
+        link.holdCrossfade(false)
         val pt = prevTitle
         val pa = prevArtist
         prevTitle = title
@@ -380,7 +491,10 @@ object DjVoice {
             quiet()
             return
         }
-        val role = roleOf(level, entry)
+        val scheduled = roleOf(level, entry)
+        val react = scheduled == null && skipStreak >= 2 && level >= 1 && nowMs - lastReactAt > 120_000L
+        if (react) lastReactAt = nowMs
+        val role = if (react) "react" else scheduled
         if (role == null) {
             log("sin comentario: nada previsto en la posición " + entry.index)
             quiet()
@@ -408,7 +522,7 @@ object DjVoice {
                 days = if (last == 0L) -1 else ((now - last) / DAY).toInt(),
                 prevTitle = pt,
                 prevArtist = pa,
-                genre = entry.genre,
+                
                 year = entry.year,
                 durMs = entry.durMs,
                 role = role,
@@ -417,6 +531,9 @@ object DjVoice {
                 themeLabel = entry.theme?.label.orEmpty(),
                 prevThemeLabel = entry.prevTheme?.label.orEmpty(),
                 similar = entry.similar,
+                source = DjMix.source(context),
+                skips = skipStreak,
+                offline = !DjMix.isOnline(context),
             )
         val res = DjProsody.build(app, DjScript.compose(ctx, rnd), listOf(DjScript.speakable(title, ""), DjScript.speakableArtist(artist, ""), DjScript.speakable(pt, ""), DjScript.speakableArtist(pa, "")), rnd)
         // The song waits (it keeps loading) until the DJ ends.
@@ -490,6 +607,27 @@ object DjVoice {
         val next = values[(i + 1) % values.size]
         prefs(app).edit().putFloat(key, next).apply()
         return next
+    }
+
+    private val GAINS = intArrayOf(0, 1000, 1500, 2000, 2500)
+    private var enhancer: android.media.audiofx.LoudnessEnhancer? = null
+
+    private fun releaseGain() {
+        try {
+            enhancer?.release()
+        } catch (e: Exception) {
+            // Nothing to do.
+        }
+        enhancer = null
+    }
+
+    fun gainLabel(app: Context): String = "Volumen +" + prefs(app).getInt("gain", 1500) / 100 + " dB"
+
+    fun stepGain(app: Context): String {
+        val cur = prefs(app).getInt("gain", 1500)
+        val next = GAINS[(GAINS.indexOf(cur).let { if (it < 0) 0 else it } + 1) % GAINS.size]
+        prefs(app).edit().putInt("gain", next).apply()
+        return gainLabel(app)
     }
 
     fun stepRate(app: Context): String = "Ritmo " + step(app, "rate", RATES)

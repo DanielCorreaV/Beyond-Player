@@ -73,7 +73,7 @@ class ExploreFragment : Fragment() {
     ): View {
         val context = requireContext()
         val d = resources.displayMetrics.density
-        val adapter = ExploreRowAdapter(::onItemClick, ::load, onDj = ::startDj)
+        val adapter = ExploreRowAdapter(::onItemClick, ::load, onDj = ::startDj, onSource = { musicModel.prepareDjMix() })
         rows = adapter
         return RecyclerView(context).apply {
             id = R.id.home_explore_recycler
@@ -94,6 +94,8 @@ class ExploreFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         // Only the tab on screen is resumed, so nothing is requested until the user opens it.
+        // The DJ's mix gets ready while you look around (first time in the app, and when you come back here).
+        musicModel.prepareDjMix()
         if (!started) {
             started = true
             load()
@@ -211,6 +213,7 @@ internal class ExploreRowAdapter(
     private val onRetry: () -> Unit,
     private val onAccount: () -> Unit = {},
     private val onDj: (() -> Unit)? = null,
+    private val onSource: (() -> Unit)? = null,
 ) : ListAdapter<ExploreRow, RecyclerView.ViewHolder>(DIFF) {
     /** With the DJ on, its card goes first in whatever list comes. */
     override fun submitList(list: List<ExploreRow>?) {
@@ -310,91 +313,10 @@ internal class ExploreRowAdapter(
                 AccountHolder(root, label, button)
             }
             4 -> {
-                val card = com.google.android.material.card.MaterialCardView(context)
-                val column =
-                    LinearLayout(context).apply {
-                        orientation = LinearLayout.VERTICAL
-                        val p = (16 * d).toInt()
-                        setPadding(p, p, p, p)
-                        addView(
-                            TextView(context).apply {
-                                setTextAppearance(
-                                    com.google.android.material.R.style.TextAppearance_Material3_TitleMedium
-                                )
-                                text = "Mix del DJ"
-                            }
-                        )
-                        addView(
-                            TextView(context).apply {
-                                setTextAppearance(
-                                    com.google.android.material.R.style.TextAppearance_Material3_BodySmall
-                                )
-                                text = "10 canciones para ti: lo que te gusta y algo nuevo por descubrir."
-                                alpha = 0.7f
-                            }
-                        )
-                        addView(
-                            MaterialButton(context).apply {
-                                text = "Empezar"
-                                setOnClickListener { onDj?.invoke() }
-                            },
-                            LinearLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                                )
-                                .apply { topMargin = (8 * d).toInt() },
-                        )
-                    }
-                column.addView(
-                    MaterialButton(
-                            context,
-                            null,
-                            com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                        )
-                        .apply {
-                            text = "Voz del DJ: " + org.oxycblt.auxio.dj.DjVoice.levelName(context)
-                            setOnClickListener {
-                                org.oxycblt.auxio.dj.DjVoice.cycleLevel(context)
-                                text = "Voz del DJ: " + org.oxycblt.auxio.dj.DjVoice.levelName(context)
-                            }
-                        },
-                    LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        )
-                        .apply { topMargin = (4 * d).toInt() },
-                )
-                column.addView(
-                    MaterialButton(
-                            context,
-                            null,
-                            com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                        )
-                        .apply {
-                            text = "Probar voz (temporal)"
-                            setOnClickListener { org.oxycblt.auxio.dj.DjDebug.show(it.context) }
-                        },
-                    LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        )
-                        .apply { topMargin = (4 * d).toInt() },
-                )
-                card.addView(column)
-                card.cardElevation = 0f
-                card.strokeWidth = (1 * d).toInt()
-                card.setOnClickListener { onDj?.invoke() }
-                card.layoutParams =
-                    RecyclerView.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        )
-                        .apply {
-                            val m = (16 * d).toInt()
-                            setMargins(m, (8 * d).toInt(), m, (4 * d).toInt())
-                        }
+                val card = org.oxycblt.auxio.dj.DjLive.card(context, d, { onDj?.invoke() }, { onSource?.invoke() })
                 object : RecyclerView.ViewHolder(card) {}
             }
+
             else -> {
                 val label =
                     TextView(context).apply {

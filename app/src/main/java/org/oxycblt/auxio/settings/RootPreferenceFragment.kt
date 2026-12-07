@@ -77,6 +77,21 @@ class RootPreferenceFragment : BasePreferenceFragment(R.xml.preferences_root) {
                 }
             )
         }
+        // DJ: how much it talks, how loud, voice test.
+        if (preferenceScreen.findPreference<Preference>("beyond_dj") == null) {
+            preferenceScreen.addPreference(
+                Preference(requireContext()).apply {
+                    key = "beyond_dj"
+                    title = "DJ"
+                    summary = org.oxycblt.auxio.dj.DjSettings.summary(requireContext())
+                    isIconSpaceReserved = false
+                    setOnPreferenceClickListener {
+                        org.oxycblt.auxio.dj.DjSettings.open(requireActivity())
+                        true
+                    }
+                }
+            )
+        }
         // The welcome tour can be seen again from here.
         if (preferenceScreen.findPreference<Preference>("beyond_replay_tour") == null) {
             preferenceScreen.addPreference(

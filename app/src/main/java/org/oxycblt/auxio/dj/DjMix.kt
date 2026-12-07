@@ -34,6 +34,35 @@ object DjMix {
         if (song.uri.scheme == "yt") "yt:" + song.uri.toString().removePrefix("yt://")
         else song.uid.toString()
 
+    val SOURCES = listOf("Mixto", "Solo del teléfono", "Solo de internet")
+
+    /** Where the music of the mix comes from: 0 mixed, 1 only the phone, 2 only the internet. */
+    fun source(context: Context): Int =
+        context.applicationContext.getSharedPreferences("beyond_dj", Context.MODE_PRIVATE).getInt("source", 0).coerceIn(0, 2)
+
+    val SHORT = listOf("Mixto", "Teléfono", "Internet")
+
+    fun setSource(context: Context, value: Int) {
+        context.applicationContext.getSharedPreferences("beyond_dj", Context.MODE_PRIVATE).edit().putInt("source", value.coerceIn(0, 2)).apply()
+    }
+
+    fun cycleSource(context: Context): String {
+        val next = (source(context) + 1) % SOURCES.size
+        context.applicationContext.getSharedPreferences("beyond_dj", Context.MODE_PRIVATE).edit().putInt("source", next).apply()
+        return SOURCES[next]
+    }
+
+    /** True when the phone has a working internet connection (true too when it cannot be known). */
+    fun isOnline(context: Context): Boolean =
+        try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } catch (e: Exception) {
+            true
+        }
+
     /** Share of discovery (percent) after [plays] listens: 80 at the start, 30 from about 200 on. */
     fun explorePercent(plays: Int): Int =
         (30 + 50 * (1.0 - (plays / 200.0).coerceAtMost(1.0))).roundToInt()
@@ -48,9 +77,8 @@ object DjMix {
         if (seedTop != null && seedTop.value.size >= 3) {
             return Theme("seed", "cosas cerca de " + DjScript.speakableArtist(seedTop.key, "tus favoritos"), DjTaste.key(seedTop.key))
         }
-        val genres = picks.filterIsInstance<Pick.Local>().map { genreOf(context, it.song) }.filter { it.isNotBlank() }
-        val g = genres.groupBy { DjTaste.key(it) }.maxByOrNull { it.value.size }
-        if (g != null && g.value.size >= 3) return Theme("genre", g.value.first().lowercase(), g.key)
+        // No genre themes: YouTube Music has no genre and unknown ones all looked the same.
+
         if (picks.count { it.why == "likes" || it.why == "mylikes" } >= 4) {
             return Theme("likes", "tus Me gusta de YouTube Music", "likes")
         }
@@ -62,8 +90,7 @@ object DjMix {
     private fun artistOf(context: Context, song: Song) =
         song.artists.firstOrNull()?.name?.resolve(context).orEmpty()
 
-    private fun genreOf(context: Context, song: Song) =
-        song.genres.firstOrNull()?.name?.resolve(context).orEmpty()
+    
 
     private val likedItem =
         ExploreItem(ExploreKind.PLAYLIST, "Me gusta", "", "", null, browseId = "VLLM")
@@ -114,33 +141,29 @@ object DjMix {
         count: Int = 10,
         prev: Theme? = null,
         continueTheme: Boolean = false,
+        offline: Boolean = false,
+        deadline: Long = Long.MAX_VALUE,
+        source: Int = 0,
     ): List<Pick> {
         val rnd = java.util.Random()
         val plays = DjTaste.plays(context)
         val percent = explorePercent(plays)
-        val wantDisc = (count * percent / 100.0).roundToInt().coerceIn(3, count)
+        val wantDisc = if (offline) 0 else (count * percent / 100.0).roundToInt().coerceIn(3, count)
         val wantFam = count - wantDisc
         val now = System.currentTimeMillis()
         // The theme: it goes on from the last mix (more as it learns) or changes (more while it explores).
-        var focusGenre = ""
-        if (prev != null && continueTheme && prev.kind == "genre") {
-            focusGenre = prev.key
-        } else {
-            val counts = HashMap<String, Int>()
-            for (song in library) {
-                val g = genreOf(context, song)
-                if (g.isNotBlank()) counts[DjTaste.key(g)] = (counts[DjTaste.key(g)] ?: 0) + 1
-            }
-            val cand = counts.filter { it.value >= 3 && it.key != prev?.key }.keys.toList()
-            if (cand.isNotEmpty() && rnd.nextDouble() < 0.6) focusGenre = cand[rnd.nextInt(cand.size)]
-        }
+        
         val focusArtist = if (prev != null && continueTheme && prev.kind == "seed") prev.key else ""
         val avoidKey = if (prev != null && !continueTheme) prev.key else ""
 
         // 1. What you probably like, from the library.
         class Scored(val song: Song, val score: Double, val artist: String, val fav: Boolean)
         val scored = ArrayList<Scored>()
-        for (song in library) {
+        val localPool =
+            if (offline) library.filter { it.uri.scheme != "yt" }
+            else if (source == 2) library.filter { it.uri.scheme == "yt" }
+            else library
+        for (song in localPool) {
             if (DjSession.peek(keyOf(song)) != null) continue
             val artist = artistOf(context, song)
             val last = DjTaste.lastPlayed(context, keyOf(song))
@@ -149,12 +172,9 @@ object DjMix {
             if (a <= -3.0) continue
             val fav = song.uid in favorites
             val score =
-                a + 0.5 * DjTaste.genre(context, genreOf(context, song)) +
-                    (if (fav) 3.0 else 0.0) + rnd.nextDouble() * 1.5 +
-                    (if (focusGenre.isNotEmpty() && DjTaste.key(genreOf(context, song)) == focusGenre) 4.0 else 0.0) +
+                a + (if (fav) 3.0 else 0.0) + rnd.nextDouble() * 1.5 +
                     (if (focusArtist.isNotEmpty() && DjTaste.key(artist) == focusArtist) 3.0 else 0.0) -
-                    (if (avoidKey.isNotEmpty() &&
-                        (DjTaste.key(genreOf(context, song)) == avoidKey || DjTaste.key(artist) == avoidKey)) 3.0 else 0.0)
+                    (if (avoidKey.isNotEmpty() && DjTaste.key(artist) == avoidKey) 3.0 else 0.0)
             scored.add(Scored(song, score, artist, fav))
         }
         scored.sortByDescending { it.score }
@@ -177,9 +197,19 @@ object DjMix {
         val libArtists = HashSet<String>()
         for (song in library) libArtists.add(DjTaste.key(artistOf(context, song)))
 
+        // No internet and few songs: whatever is on the phone fills the mix, rules aside.
+        if (offline && fam.size < count) {
+            val chosen = HashSet<Song>()
+            for (p in fam) if (p is Pick.Local) chosen.add(p.song)
+            for (song in localPool.shuffled(rnd)) {
+                if (fam.size >= count) break
+                if (song in chosen || DjSession.peek(keyOf(song)) != null) continue
+                fam.add(Pick.Local(song, "lib"))
+            }
+        }
         // Little in the library: the Likes of the account fill the familiar part.
         var likedTracks: List<YtTrack>? = null
-        if (fam.size < wantFam) {
+        if (!offline && fam.size < wantFam) {
             likedTracks = likes().shuffled(rnd)
             for (t in likedTracks) {
                 if (fam.size >= wantFam) break
@@ -202,17 +232,33 @@ object DjMix {
             disc.add(Pick.Cloud(t, why, seed))
             return true
         }
-        val seeds = fam.take(3)
+        val seeds: List<Pick> = if (offline) emptyList() else fam.take(3)
         val radios = ArrayList<Pair<String, List<YtTrack>>>()
-        for (seed in seeds) {
-            when (seed) {
-                is Pick.Local ->
-                    radios.add(
-                        artistOf(context, seed.song) to
-                            YtAutoContinue.nextTracks(context, seed.song, have)
+        // The radios are asked all at once; one that is slow is left out after 8 seconds.
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(maxOf(1, seeds.size))
+        try {
+            val jobs =
+                seeds.map { seed ->
+                    val mine = HashSet(have)
+                    pool.submit(
+                        java.util.concurrent.Callable<Pair<String, List<YtTrack>>> {
+                            when (seed) {
+                                is Pick.Local ->
+                                    artistOf(context, seed.song) to YtAutoContinue.nextTracks(context, seed.song, mine)
+                                is Pick.Cloud -> seed.track.artist to radio(seed.track.videoId)
+                            }
+                        }
                     )
-                is Pick.Cloud -> radios.add(seed.track.artist to radio(seed.track.videoId))
+                }
+            for (j in jobs) {
+                try {
+                    radios.add(j.get(maxOf(500L, minOf(8000L, deadline - System.currentTimeMillis())), java.util.concurrent.TimeUnit.MILLISECONDS))
+                } catch (e: Exception) {
+                    L.w("DJ: radio skipped: " + e.message)
+                }
             }
+        } finally {
+            pool.shutdown()
         }
         for (onlyNew in listOf(true, false)) {
             for ((seedArtist, tracks) in radios) {
@@ -223,13 +269,13 @@ object DjMix {
             }
         }
         if (disc.size < wantDisc) {
-            for (t in (likedTracks ?: likes()).shuffled(rnd)) {
+            for (t in (likedTracks ?: (if (System.currentTimeMillis() < deadline) likes() else emptyList())).shuffled(rnd)) {
                 if (disc.size >= wantDisc) break
                 addDisc(t, "likes", "", false)
             }
         }
         if (disc.size < wantDisc) {
-            for (t in popular().shuffled(rnd)) {
+            for (t in (if (System.currentTimeMillis() < deadline) popular() else emptyList()).shuffled(rnd)) {
                 if (disc.size >= wantDisc) break
                 addDisc(t, "popular", "", false)
             }
@@ -243,7 +289,7 @@ object DjMix {
         val slot = BooleanArray(n)
         for (k in 0 until nDisc) {
             var pos = (((k + 0.5) * n) / nDisc).toInt() + rnd.nextInt(3) - 1
-            if (pos == 0 && nFam > 0 && percent < 70) pos = 1
+            if (pos == 0 && nFam > 0) pos = 1
             pos = pos.coerceIn(0, n - 1)
             while (slot[pos]) pos = (pos + 1) % n
             slot[pos] = true

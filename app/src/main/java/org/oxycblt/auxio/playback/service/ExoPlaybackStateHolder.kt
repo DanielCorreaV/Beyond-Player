@@ -130,6 +130,9 @@ class ExoPlaybackStateHolder(
     private var songFadeFactor = 1f
     private var timerFadeFactor = 1f
     private var djFadeFactor = 1f
+
+    /** The DJ will talk before the next song: no crossfade out of this one. */
+    @Volatile private var djHoldCrossfade = false
     private var crossfadeJob: Job? = null
     private var boosted = false
     private var boostJob: Job? = null
@@ -798,7 +801,8 @@ class ExoPlaybackStateHolder(
     }
 
     /** Tells the DJ that [mediaItem] started (a normal transition, or the player swap of the crossfade). */
-    private fun djAnnounce(mediaItem: MediaItem?) {
+    private fun djAnnounce(mediaItem: MediaItem?, skipped: Boolean = false) {
+        org.oxycblt.auxio.dj.DjVoice.noteSkip(skipped)
         mediaItem?.song?.let { s ->
             org.oxycblt.auxio.dj.DjVoice.onSong(
                 context,
@@ -826,6 +830,10 @@ class ExoPlaybackStateHolder(
                         val i = player.nextMediaItemIndex
                         return if (i < 0) null
                         else player.getMediaItemAt(i).song?.let { org.oxycblt.auxio.dj.DjMix.keyOf(it) }
+                    }
+
+                    override fun holdCrossfade(hold: Boolean) {
+                        djHoldCrossfade = hold
                     }
 
                     override fun setDuck(f: Float) {
@@ -875,7 +883,7 @@ class ExoPlaybackStateHolder(
         djSong = mediaItem?.song
         djStartedAt = android.os.SystemClock.elapsedRealtime()
         djCounted = false
-        djAnnounce(mediaItem)
+        djAnnounce(mediaItem, reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
 
         mediaItem?.song?.let { scheduleStats(it) }
         continueWithYouTube()
@@ -1161,7 +1169,12 @@ class ExoPlaybackStateHolder(
                     crossfade.stop()
                     break
                 }
-                crossfade.tick(requested)
+                if (!crossfade.isFading && djHoldCrossfade) {
+                    // The DJ talks next: the song ends by itself and the DJ comes in.
+                    crossfade.stop("the DJ talks next")
+                } else {
+                    crossfade.tick(requested)
+                }
                 delay(if (crossfade.isFading) CROSSFADE_FADING_TICK_MS else CROSSFADE_TICK_MS)
             }
         }

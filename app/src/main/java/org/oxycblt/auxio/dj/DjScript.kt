@@ -37,6 +37,12 @@ object DjScript {
         val prevThemeLabel: String = "",
         /** The theme goes on from the previous mix. */
         val similar: Boolean = false,
+        /** Where the music comes from: 0 mixed, 1 only the phone, 2 only the internet. */
+        val source: Int = 0,
+        /** There is no connection right now. */
+        val offline: Boolean = false,
+        /** Songs skipped one after another (for the "react" comment). */
+        val skips: Int = 0,
     )
 
 
@@ -202,44 +208,7 @@ object DjScript {
         "Dicen que el buen gusto no se compra.| Yo lo traigo de fábrica.",
         "Sin presión,| pero esta tiene que gustarte."
     )
-    private val G_ROCK = listOf(
-        "Guitarras,| batería y actitud.",
-        "^¡Rock del bueno!",
-        "Para sacudir la cabeza...| con cuidado."
-    )
-    private val G_URBAN = listOf(
-        "Ritmo urbano:| aquí manda el bajo.",
-        "Del tipo que no te deja quieto.",
-        "^¡Que se mueva todo!"
-    )
-    private val G_TROPICAL = listOf(
-        "Esto se baila,| no se discute.",
-        "^¡Ritmo tropical!| Los pies ya lo saben."
-    )
-    private val G_ELECTRONIC = listOf(
-        "Electrónica:| sube el volumen y el bajo hace el resto.",
-        "Beats limpios y bien puestos."
-    )
-    private val G_POP = listOf(
-        "Pop de manual:| se pega al primer estribillo.",
-        "Un estribillo de esos que no sueltan."
-    )
-    private val G_JAZZ = listOf(
-        "_Jazz y blues:| aquí se escucha con calma.",
-        "_Toca disfrutar cada nota."
-    )
-    private val G_CLASSIC = listOf(
-        "_Instrumental:| déjate llevar.",
-        "_Música sin letra:| toca imaginar."
-    )
-    private val G_BALLAD = listOf(
-        "_Una balada:| prepara el corazón.",
-        "_De las que se cantan bajito."
-    )
-    private val G_ANY = listOf(
-        "Va de {genre}.",
-        "{genre},| que no falte."
-    )
+    
     private val YEAR_OLD = listOf(
         "Es del {year}.| Y sigue sonando fresca.",
         "{age} años y todavía se escucha así de bien.",
@@ -298,11 +267,7 @@ object DjScript {
         "Tú pones el rumbo,| yo conozco los atajos.",
         "Si el artista te gusta,| te van a encantar sus vecinos."
     )
-    private val FL_GENRE = listOf(
-        "Mucho {theme} para ti,| sin pedir permiso.",
-        "Tengo debilidad por el {theme}.| Ya lo notarás.",
-        "Nada como un buen rato de {theme}."
-    )
+    
     private val FL_LIKES = listOf(
         "Todo sale de lo que marcaste con Me gusta.|| Tú pusiste el tema,| yo hago la fiesta.",
         "Tus Me gusta mandan:| yo solo les doy orden."
@@ -390,6 +355,123 @@ object DjScript {
         "Un segundo,| que esto es bueno:| {title}."
     )
 
+    // ---- lines that depend on where the music comes from: phone, offline, cloud (internet) or mixed ----
+    private val SRC_OPEN = mapOf(
+        "phone" to listOf(
+            "Hoy,| solo lo tuyo:| música de tu teléfono.| Cero nube,| cero rodeos.",
+            "^¡Biblioteca propia,| sin intermediarios!| Todo sale de tu bolsillo.",
+            "Nada de internet por hoy:| solo lo que tú elegiste guardar.|| Buen criterio,| por cierto.",
+            "Tu teléfono tiene más tesoros de los que crees.| Vamos a desenterrarlos.",
+            "~Música de casa,| de la que no depende de ninguna señal."
+        ),
+        "offline" to listOf(
+            "Sin señal,| sin problema.| La música ya está aquí,| en tu teléfono.",
+            "^¡Sin internet y con música!| Así me gusta.",
+            "Estamos sin conexión,| pero eso no me detiene.| Tengo todo guardado aquí dentro.",
+            "~El internet se fue de paseo,| y nosotros nos quedamos con lo tuyo.",
+            "Modo local:| lo que hay en tu teléfono,|| y ya es bastante."
+        ),
+        "cloud" to listOf(
+            "Hoy todo viene de la nube.| Directo de internet,| sin tocar tu almacenamiento.",
+            "^¡Nube total!| Cero espacio ocupado,| todo el repertorio del mundo.",
+            "~Esta tanda es pura nube:| tus Me gusta| y algunas sorpresas.",
+            "Dejo a tu teléfono descansar| y me voy a pescar a internet.",
+            "Abro el catálogo del mundo entero.|| Agárrate."
+        ),
+        "mixed" to listOf(
+            "Un poco de tu teléfono,| un poco de la nube.|| Lo mejor de los dos mundos.",
+            "Mezcla de la casa:| lo que guardas,| y lo que aún no conoces.",
+            "Tus canciones de siempre,| y otras que vienen de muy lejos.",
+            "^¡Mitad tuyo,| mitad descubrimiento!",
+            "~Lo que ya tienes,| y lo que todavía no sabías que querías."
+        ),
+    )
+    private val SRC_NEXT = mapOf(
+        "phone" to listOf(
+            "Seguimos con lo tuyo:| tu biblioteca todavía guarda sorpresas.",
+            "Y el teléfono sigue soltando joyas.",
+            "Otra tanda de tu propia colección.",
+            "~Cuánta música buena escondes ahí dentro."
+        ),
+        "offline" to listOf(
+            "Sin señal todavía,| pero con música de sobra.",
+            "El internet no vuelve,| ni falta que hace.",
+            "Seguimos en modo local,| y sin quejas."
+        ),
+        "cloud" to listOf(
+            "Otra tanda directo desde la nube.",
+            "Sigo pescando en internet,| que hay mucho por descubrir.",
+            "La nube no se acaba,| y yo tampoco."
+        ),
+        "mixed" to listOf(
+            "Otra mezcla de tu teléfono y de la nube.",
+            "Vuelvo a revolver lo tuyo con lo nuevo.",
+            "Un poquito de aquí,| un poquito de allá."
+        ),
+    )
+    private val SRC_MID = mapOf(
+        "phone" to listOf(
+            "Esta la tenías guardada.| Qué bien que la rescatamos.",
+            "De tu propia colección,| sin pedirle nada a nadie.",
+            "Directito de tu teléfono.",
+            "~Otra de las tuyas,| de las que ya viven aquí."
+        ),
+        "offline" to listOf(
+            "Y sin gastar ni un dato:| así suena {title}.",
+            "Sin conexión,| pero con calidad.",
+            "Esto suena sin internet,| y suena bien."
+        ),
+        "cloud" to listOf(
+            "Esta viene de la nube,| sin ocupar espacio.",
+            "Directa de internet,| recién traída.",
+            "No la tienes guardada,| pero para eso estoy yo.",
+            "~De la nube a tus oídos,| sin escalas."
+        ),
+        "mixed_phone" to listOf(
+            "Esta es de tu colección,| de las de casa.",
+            "De tu teléfono,| la de siempre."
+        ),
+        "mixed_cloud" to listOf(
+            "Y esta viene de internet:| una visita de afuera.",
+            "De la nube,| para variar un poco.",
+            "Esta no la tienes guardada,| pero te va a caer bien."
+        ),
+    )
+    private val SRC_QUIP = mapOf(
+        "phone" to listOf("De tu teléfono,| así de simple.", "Sin nube,| sin drama."),
+        "offline" to listOf("Sin conexión| y sin problema.", "Local,| y sin señal."),
+        "cloud" to listOf("Directo de la nube.", "Internet puro."),
+        "mixed" to listOf("Del teléfono a la nube| y de vuelta.", "Un poco de aquí,| un poco de allá."),
+    )
+
+    // ---- the DJ reacts when you skip songs one after another ----
+    private val REACT2 = listOf(
+        "Mmm,| esa no te convenció.| Tranquilo,| tengo más.",
+        "^¡Siguiente!| Veo que hoy no perdonas.",
+        "Entendido:| no era esa.|| A ver con esta.",
+        "~Sin dramas,| la cambio.| Y ahora,"
+    )
+    private val REACT3 = listOf(
+        "Tres seguidas.|| Estás buscando algo en concreto,| ¿verdad?",
+        "^¡Wow,| qué exigente!| Dame una oportunidad más.",
+        "Vale,| vale.| Voy a afinar el oído.| A ver esta."
+    )
+    private val REACT4 = listOf(
+        "Cuatro cambios.|| Me estás probando,| y me gusta el reto.",
+        "A este paso no me dejas ni terminar la frase.| Va esta.",
+        "^¡Ok!| Me rindo:| elige tú,| yo pongo lo que sea."
+    )
+
+    private fun srcKey(c: Ctx) =
+        if (c.offline) "offline"
+        else when (c.source) {
+            1 -> "phone"
+            2 -> "cloud"
+            else -> "mixed"
+        }
+
+    private fun isPhoneSong(why: String) = why == "lib" || why == "fav" || why == "top"
+
     private val recent = ArrayDeque<String>()
     private var lastGreetBucket = ""
 
@@ -431,20 +513,7 @@ object DjScript {
     /** Something about the song itself, from what is known of it (genre, year, length, words of the title). */
     private fun songRemark(c: Ctx, rnd: Random, vars: Map<String, String>): String? {
         val cats = ArrayList<Pair<String, List<String>>>()
-        val g = c.genre.lowercase()
-        fun has(vararg ks: String) = ks.any { g.contains(it) }
-        when {
-            g.isBlank() -> {}
-            has("rock", "metal", "punk", "grunge") -> cats.add("GR" to G_ROCK)
-            has("reggaet", "urban", "hip", "rap", "trap", "dembow") -> cats.add("GU" to G_URBAN)
-            has("salsa", "cumbia", "merengue", "bachata", "vallenato", "tropical", "latin") -> cats.add("GT" to G_TROPICAL)
-            has("electr", "house", "techno", "dance", "edm", "trance") -> cats.add("GE" to G_ELECTRONIC)
-            has("pop") -> cats.add("GP" to G_POP)
-            has("jazz", "blues", "soul") -> cats.add("GJ" to G_JAZZ)
-            has("clasic", "classic", "instrumental", "ambient") -> cats.add("GC" to G_CLASSIC)
-            has("balad", "bolero") -> cats.add("GB" to G_BALLAD)
-            else -> cats.add("GA" to G_ANY)
-        }
+        
         if (c.year in 1900..2100) {
             val age = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - c.year
             if (age >= 15) cats.add("YO" to YEAR_OLD) else if (age <= 1) cats.add("YN" to YEAR_NEW)
@@ -507,7 +576,7 @@ object DjScript {
     private fun flavor(kind: String): List<String> =
         when (kind) {
             "seed" -> FL_SEED
-            "genre" -> FL_GENRE
+            
             "likes" -> FL_LIKES
             "fav" -> FL_FAV
             "popular" -> FL_POPULAR
@@ -528,7 +597,7 @@ object DjScript {
                 "d" to c.nDisc.toString(),
                 "prevTitle" to speakable(c.prevTitle, "la anterior"),
                 "prevArtist" to speakableArtist(c.prevArtist, "ese artista"),
-                "genre" to c.genre,
+                
                 "year" to c.year.toString(),
                 "age" to (if (c.year > 0) java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - c.year else 0).toString(),
                 "mins" to ((c.durMs + 30000L) / 60000L).toString(),
@@ -536,6 +605,7 @@ object DjScript {
                 "prevTheme" to c.prevThemeLabel,
             )
         val b = bucket(c.hour)
+        val sk = srcKey(c)
         val parts = ArrayList<String>()
         when (c.role) {
             "open" -> {
@@ -548,6 +618,7 @@ object DjScript {
                     parts.add(pick("SELF", SELF, rnd, vars, "*"))
                     if (c.themeLabel.isNotBlank()) parts.add(pick("TH", THEME_PRESENT, rnd, vars, "^"))
                     if (rnd.nextDouble() < 0.8) parts.add(pick("FL" + c.themeKind, flavor(c.themeKind), rnd, vars, "*"))
+                    if (rnd.nextDouble() < 0.75) parts.add(pick("XSopen" + sk, SRC_OPEN.getValue(sk), rnd, vars, "*"))
                     if (c.cold) parts.add(pick("IC", INTRO_COLD, rnd, vars))
                     else if (rnd.nextDouble() < 0.4) parts.add(pick("CO", COMPOSITION, rnd, vars))
                 } else {
@@ -556,6 +627,7 @@ object DjScript {
                         parts.add(pick("CT", CLOSE_THEME, rnd, vars, "~"))
                         if (rnd.nextDouble() < 0.7) parts.add(pick("OT", OPINION_THEME, rnd, vars, "~"))
                     }
+                    if (rnd.nextDouble() < 0.45) parts.add(pick("XSnext" + sk, SRC_NEXT.getValue(sk), rnd, vars, "~"))
                     if (c.similar) {
                         parts.add(pick("SM", SIMILAR, rnd, vars, "^"))
                         if (rnd.nextDouble() < 0.5) parts.add(pick("OS", OPINION_SIMILAR, rnd, vars, "*"))
@@ -567,9 +639,16 @@ object DjScript {
                 }
                 parts.add(pick("O", OPEN, rnd, vars))
             }
+            "react" -> {
+                // The person skipped songs one after another: a comment about it, then the song.
+                val l = if (c.skips >= 4) REACT4 else if (c.skips == 3) REACT3 else REACT2
+                parts.add(pick("XSreact" + c.skips.coerceAtMost(4), l, rnd, vars, "*"))
+                parts.add(pick("O", OPEN, rnd, vars))
+            }
             "quip" -> {
                 if (c.prevTitle.isNotBlank() && (forcePrev || rnd.nextDouble() < 0.4)) parts.add(pick("PV", PREV, rnd, vars, "~"))
                 parts.add(if (rnd.nextDouble() < 0.6) pick("Q", QUIP, rnd, vars, "*") else pick("O", OPEN, rnd, vars))
+                if (rnd.nextDouble() < 0.35) parts.add(pick("XSquip" + sk, SRC_QUIP.getValue(sk), rnd, vars, "*"))
                 val fact = songRemark(c, rnd, vars)
                 if (fact != null && rnd.nextDouble() < 0.5) parts.add(fact)
                 if (rnd.nextDouble() < 0.2) parts.add(pick("BD", BOLD, rnd, vars, "*"))
@@ -604,6 +683,10 @@ object DjScript {
                         else -> null
                     }
                 if (remark != null && (DjSession.isDiscovery(c.why) || rnd.nextDouble() < 0.7)) parts.add(remark)
+                if (rnd.nextDouble() < 0.3) {
+                    val mk = if (sk == "mixed") (if (isPhoneSong(c.why)) "mixed_phone" else "mixed_cloud") else sk
+                    parts.add(pick("XSmid" + mk, SRC_MID.getValue(mk), rnd, vars, "~"))
+                }
                 val fact = songRemark(c, rnd, vars)
                 if (fact != null && rnd.nextDouble() < 0.6) parts.add(fact)
                 if (rnd.nextDouble() < 0.2) parts.add(pick("BD", BOLD, rnd, vars, "*"))

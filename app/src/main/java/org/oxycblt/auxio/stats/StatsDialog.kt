@@ -43,6 +43,11 @@ object StatsDialog {
             .replaceFirstChar { it.uppercase() }
 
     fun show(activity: FragmentActivity) {
+        org.oxycblt.auxio.settings.FullPage.show(activity, "Estadísticas") { view(it) }
+    }
+
+    /** The statistics as a view (the page's content). */
+    fun view(activity: FragmentActivity): View {
         val context = activity
         val d = context.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
@@ -452,12 +457,46 @@ object StatsDialog {
                 )
                 .apply { topMargin = dp(8) },
         )
+        // A hint that the months slide sideways (until they are slid once), and a small peek when the page opens.
+        var slid = false
+        var peeking = true
+        val slideHint =
+            TextView(context).apply {
+                text = "Desliza para ver los demás meses  ›"
+                textSize = 12f
+                alpha = 0.65f
+                gravity = android.view.Gravity.END
+                visibility = View.GONE
+            }
+        root.addView(
+            slideHint,
+            LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                )
+                .apply { topMargin = dp(2) },
+        )
+        monthScroll.setOnScrollChangeListener { _, x, _, _, _ ->
+            if (!peeking && x > dp(6)) {
+                slid = true
+                slideHint.visibility = View.GONE
+            }
+        }
+        monthScroll.post {
+            if (monthRow.width > monthScroll.width && !wholeYear) {
+                slideHint.visibility = View.VISIBLE
+                monthScroll.smoothScrollBy(dp(70), 0)
+                monthScroll.postDelayed({ monthScroll.smoothScrollBy(-dp(70), 0) }, 650)
+            }
+            monthScroll.postDelayed({ peeking = false }, 1500)
+        }
         modeGroup.addOnButtonCheckedListener { _, id, checked ->
             if (!checked) return@addOnButtonCheckedListener
             val whole = id == yearButton.id
             if (whole != wholeYear) {
                 wholeYear = whole
                 monthScroll.visibility = if (whole) View.GONE else View.VISIBLE
+                slideHint.visibility = if (whole || slid) View.GONE else View.VISIBLE
                 refresh()
             }
         }
@@ -496,11 +535,7 @@ object StatsDialog {
                 .apply { topMargin = dp(28) },
         )
 
-        MaterialAlertDialogBuilder(context)
-            .setTitle("Estadísticas")
-            .setView(ScrollView(context).apply { addView(root) })
-            .setPositiveButton("Cerrar", null)
-            .show()
+        val page = ScrollView(context).apply { addView(root) }
         refresh()
         // Which months have something: loaded once, then the months without it fade.
         thread(name = "stats-load") {
@@ -517,5 +552,6 @@ object StatsDialog {
                 refresh()
             }
         }
+        return page
     }
 }

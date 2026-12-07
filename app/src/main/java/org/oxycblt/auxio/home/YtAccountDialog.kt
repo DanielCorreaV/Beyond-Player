@@ -117,8 +117,21 @@ class YtAccountDialog : AppCompatDialogFragment() {
                 gravity = Gravity.CENTER
                 addView(previous)
                 addView(
-                    avatar,
-                    LinearLayout.LayoutParams((112 * d).toInt(), (112 * d).toInt()).apply {
+                    android.widget.FrameLayout(context).apply {
+                        val ringPad = (5 * d).toInt()
+                        setPadding(ringPad, ringPad, ringPad, ringPad)
+                        background =
+                            GradientDrawable().apply {
+                                shape = GradientDrawable.OVAL
+                                setColor(Color.TRANSPARENT)
+                                setStroke(
+                                    (3 * d).toInt(),
+                                    MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, 0),
+                                )
+                            }
+                        addView(avatar, android.widget.FrameLayout.LayoutParams((112 * d).toInt(), (112 * d).toInt()))
+                    },
+                    LinearLayout.LayoutParams(wrap, wrap).apply {
                         marginStart = (8 * d).toInt()
                         marginEnd = (8 * d).toInt()
                     },
@@ -126,13 +139,26 @@ class YtAccountDialog : AppCompatDialogFragment() {
                 addView(next)
             }
         val name =
-            styled(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium, onSurface)
+            styled(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge, onSurface)
                 .apply { setTypeface(typeface, android.graphics.Typeface.BOLD) }
         val email =
             styled(com.google.android.material.R.style.TextAppearance_Material3_BodySmall, variant)
         val status =
             styled(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium, variant)
-                .apply { setText(R.string.lbl_yt_logged_in) }
+                .apply {
+                    setText(R.string.lbl_yt_logged_in)
+                    setTextColor(
+                        MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnPrimaryContainer, 0)
+                    )
+                    setPadding((14 * d).toInt(), (4 * d).toInt(), (14 * d).toInt(), (4 * d).toInt())
+                    background =
+                        GradientDrawable().apply {
+                            cornerRadius = 50 * d
+                            setColor(
+                                MaterialColors.getColor(context, com.google.android.material.R.attr.colorPrimaryContainer, 0)
+                            )
+                        }
+                }
 
         fun textButton(label: Int, onClick: () -> Unit) =
             MaterialButton(
@@ -211,17 +237,17 @@ class YtAccountDialog : AppCompatDialogFragment() {
                 addView(email, LinearLayout.LayoutParams(match, wrap))
                 addView(
                     switchButton,
-                    LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (8 * d).toInt() },
+                    LinearLayout.LayoutParams(match, wrap).apply { topMargin = (8 * d).toInt() },
                 )
                 addView(
                     importButton,
-                    LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (8 * d).toInt() },
+                    LinearLayout.LayoutParams(match, wrap).apply { topMargin = (8 * d).toInt() },
                 )
                 addView(
                     streamButton,
-                    LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (8 * d).toInt() },
+                    LinearLayout.LayoutParams(match, wrap).apply { topMargin = (8 * d).toInt() },
                 )
-                addView(status, LinearLayout.LayoutParams(match, wrap))
+                addView(status, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (12 * d).toInt() })
                 addView(
                     buttons,
                     LinearLayout.LayoutParams(match, wrap).apply { topMargin = (16 * d).toInt() },
