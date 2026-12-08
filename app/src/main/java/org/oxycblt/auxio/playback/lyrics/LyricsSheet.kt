@@ -49,6 +49,7 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
     private val playbackModel: PlaybackViewModel by activityViewModels()
     private var start: (() -> Unit)? = null
     private var popup: View? = null
+    private var floatingBar: View? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -431,7 +432,7 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
             LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 minimumHeight = (resources.displayMetrics.heightPixels * 0.7f).toInt()
-                setPadding(pad, pad, pad, (8 * d).toInt())
+                setPadding(pad, pad, pad, (104 * d).toInt())
                 addView(headerRow)
                 addView(panel)
                 addView(progress)
@@ -445,14 +446,8 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
                 )
                 addView(credit)
-                addView(
-                    miniBar,
-                    LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        )
-                        .apply { topMargin = (4 * d).toInt() },
-                )
+                // The mini player is not inside the sheet: it floats over the window (see onViewCreated), so it shows even half open.
+                floatingBar = miniBar
             }
         // The sheet reaches under the navigation bar: leave that room below the mini player.
         root.post {
@@ -460,7 +455,7 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
                 androidx.core.view.ViewCompat.getRootWindowInsets(root)
                     ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                     ?.bottom ?: 0
-            root.setPadding(pad, pad, pad, nav + (8 * d).toInt())
+            root.setPadding(pad, pad, pad, nav + (104 * d).toInt())
         }
 
         popup = resume
@@ -569,6 +564,47 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
         // The view's lifecycle only exists from here on.
         start?.invoke()
         start = null
+        run {
+            val decorView = dialog?.window?.decorView as? ViewGroup
+            val bar = floatingBar
+            if (decorView != null && bar != null && bar.parent == null) {
+                val dens = resources.displayMetrics.density
+                val side = (20 * dens).toInt()
+                bar.elevation = 6 * dens
+                decorView.addView(
+                    bar,
+                    android.widget.FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            Gravity.BOTTOM,
+                        )
+                        .apply {
+                            marginStart = side
+                            marginEnd = side
+                            bottomMargin = (16 * dens).toInt()
+                        }
+                )
+                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(bar) { v, insets ->
+                    val nav =
+                        insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom
+                    (v.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let {
+                        it.bottomMargin = nav + (8 * dens).toInt()
+                        v.layoutParams = it
+                    }
+                    insets
+                }
+                androidx.core.view.ViewCompat.requestApplyInsets(bar)
+            }
+            // It opens higher than before (a bit under the top), not at the shortest height.
+            try {
+                (dialog as? com.google.android.material.bottomsheet.BottomSheetDialog)?.behavior?.apply {
+                    peekHeight = (resources.displayMetrics.heightPixels * 0.88f).toInt()
+                    state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_COLLAPSED
+                }
+            } catch (e: Exception) {
+                // The default height is used.
+            }
+        }
         // The "Sincronizar" button floats over the whole window, so it is always on screen.
         val decor = dialog?.window?.decorView as? ViewGroup
         val button = popup
@@ -590,7 +626,7 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
                         .getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                         .bottom
                 (v.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let {
-                    it.bottomMargin = nav + (28 * d).toInt()
+                    it.bottomMargin = nav + (120 * d).toInt()
                     v.layoutParams = it
                 }
                 insets
@@ -601,6 +637,8 @@ class LyricsSheet : BackportBottomSheetDialogFragment() {
 
     override fun onDestroyView() {
         (popup?.parent as? ViewGroup)?.removeView(popup)
+        (floatingBar?.parent as? ViewGroup)?.removeView(floatingBar)
+        floatingBar = null
         popup = null
         super.onDestroyView()
     }

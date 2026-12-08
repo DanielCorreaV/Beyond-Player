@@ -182,7 +182,74 @@ constructor(
             }
         }
 
+    /** The header of Home: the logo, a small "HOLA, NAME" and the greeting of the hour, like a welcome. */
+    fun setHello(logoRes: Int, small: CharSequence, big: CharSequence) {
+        val d = resources.displayMetrics.density
+        title = null
+        subtitle = null
+        var row = binding.toolbarTitleContainer.findViewWithTag<android.widget.LinearLayout>("hello")
+        if (row == null) {
+            val smallText =
+                android.widget.TextView(context).apply {
+                    tag = "hello_small"
+                    textSize = 12f
+                    letterSpacing = 0.12f
+                    maxLines = 1
+                    setTextColor(com.google.android.material.color.MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, 0))
+                }
+            val bigText =
+                android.widget.TextView(context).apply {
+                    tag = "hello_big"
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    typeface = binding.toolbarTitle.typeface
+                    setTextColor(binding.toolbarTitle.currentTextColor)
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, binding.toolbarTitle.textSize * 0.66f)
+                }
+            val column =
+                android.widget.LinearLayout(context).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    addView(smallText)
+                    addView(bigText)
+                }
+            val logo = android.widget.ImageView(context).apply { setImageResource(logoRes) }
+            row =
+                android.widget.LinearLayout(context).apply {
+                    tag = "hello"
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    addView(
+                        logo,
+                        android.widget.LinearLayout.LayoutParams((46 * d).toInt(), (46 * d).toInt()).apply { marginEnd = (12 * d).toInt() },
+                    )
+                    addView(column, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+                }
+            binding.toolbarTitleContainer.addView(
+                row,
+                // hello row: wraps its content, so the greeting is not squeezed
+                android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        row.findViewWithTag<android.widget.TextView>("hello_small").text = small
+        row.findViewWithTag<android.widget.TextView>("hello_big").text = big
+    }
+
+    /** A small picture before the title (the logo of the app). */
+    fun setTitleIcon(res: Int) {
+        val icon = androidx.core.content.ContextCompat.getDrawable(context, res) ?: return
+        val size = (34 * resources.displayMetrics.density).toInt()
+        icon.setBounds(0, 0, size, size)
+        binding.toolbarTitle.setCompoundDrawablesRelative(icon, null, null, null)
+        binding.toolbarTitle.compoundDrawablePadding = (12 * resources.displayMetrics.density).toInt()
+        // The greeting lines up under the name, not under the logo.
+        binding.toolbarSubtitle.setPaddingRelative(size + binding.toolbarTitle.compoundDrawablePadding, 0, 0, 0)
+    }
+
     var subtitle: CharSequence?
+
         get() = binding.toolbarSubtitle.text
         set(value) {
             binding.toolbarSubtitle.apply {
@@ -336,10 +403,12 @@ constructor(
     @SuppressLint("RestrictedApi")
     private fun showPopupMenu(anchor: View, items: List<MenuItem>) {
         val popup = PopupMenu(context, anchor)
+        popup.setForceShowIcon(true)
+        val iconTint = MR.attr.colorOnSurface.let { com.google.android.material.color.MaterialColors.getColor(context, it, 0) }
         val originalItems = mutableMapOf<Int, MenuItem>()
         for (item in items) {
             popup.menu.add(item.groupId, item.itemId, item.order, item.title).apply {
-                icon = item.icon
+                icon = item.icon?.mutate()?.also { androidx.core.graphics.drawable.DrawableCompat.setTint(it, iconTint) }
                 isEnabled = item.isEnabled
                 isCheckable = item.isCheckable
                 isChecked = item.isChecked

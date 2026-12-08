@@ -172,6 +172,9 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
             setupStatusPlate(binding)
             if (uiSettings.style == AppStyle.NEON || uiSettings.style == AppStyle.POP)
                 setupNeonTitle(binding)
+            // The header says hello: logo, "HOLA, NAME" and a greeting by the hour (see refreshHello).
+            refreshHello(binding)
+            viewLifecycleOwner.lifecycleScope.launch { UserName.flow.collect { refreshHello(binding) } }
         }
         lap("header style")
         binding.homeNormalToolbar.apply {
@@ -180,15 +183,28 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
             // The overflow button is the account button: Cuenta, Configuración, Acerca de...
             // The overflow button is the account button: Cuenta, Configuración, Acerca de...
             if (menu.findItem(R.id.action_yt_account) == null) {
-                menu.add(android.view.Menu.NONE, R.id.action_yt_account, 0, R.string.lbl_yt_account)
+                menu.add(android.view.Menu.NONE, R.id.action_yt_account, 0, "Perfil")
             }
+            // Icons for the profile menu; "Ordenar" now lives here (it was a button beside the search icon).
+            menu.findItem(R.id.action_yt_account)?.setIcon(R.drawable.ic_beyond_person)
+            menu.findItem(R.id.action_sort)?.apply {
+                setIcon(R.drawable.ic_beyond_sort)
+                setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+            }
+            menu.findItem(R.id.action_settings)?.setIcon(R.drawable.ic_beyond_settings)
+            menu.findItem(R.id.action_about)?.setIcon(R.drawable.ic_beyond_info)
             // The DJ lives in the Explore tab; its settings are in Configuracion > DJ.
             // (this also rebuilds the buttons, so the new item is in the menu)
             setOverflowIconResource(R.drawable.ic_account_24)
             // The photo of the linked account replaces the icon, and follows account changes.
             val toolbar = this
             viewLifecycleOwner.lifecycleScope.launch {
-                org.oxycblt.auxio.music.youtube.YtSession.profiles.collect { showAccountIcon(toolbar) }
+                org.oxycblt.auxio.music.youtube.YtSession.profiles.collect {
+                    showAccountIcon(toolbar)
+                    // The name of the account becomes the name in the greeting (and is remembered).
+                    val session = org.oxycblt.auxio.music.youtube.YtSession
+                    UserName.onAccount(requireContext(), session.accounts().getOrNull(session.activeIndex())?.name)
+                }
             }
 
         }
@@ -403,13 +419,25 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         }
     }
 
+    private fun refreshHello(binding: FragmentHomeBinding) {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val greeting =
+            getString(
+                when {
+                    hour in 5..11 -> R.string.lbl_greet_morning
+                    hour in 12..18 -> R.string.lbl_greet_afternoon
+                    else -> R.string.lbl_greet_night
+                }
+            )
+        val name = UserName.get(requireContext())
+        binding.homeNormalToolbar.setHello(R.drawable.beyond_logo, "HOLA, " + name.uppercase(), greeting)
+    }
+
     private fun setupNeonTitle(binding: FragmentHomeBinding) {
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        binding.homeNormalToolbar.title =
-            getString(
-                if (uiSettings.style == AppStyle.POP) R.string.lbl_pop_title
-                else R.string.lbl_neon_title
-            )
+        // Only "Beyond" (the whole name did not fit), with the logo before it.
+        binding.homeNormalToolbar.title = "Beyond"
+        binding.homeNormalToolbar.setTitleIcon(R.drawable.beyond_logo)
         binding.homeNormalToolbar.subtitle =
             getString(
                 when {
@@ -588,6 +616,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         binding.homeSearchPill.setOnClickListener {
             findNavController().navigateSafe(HomeFragmentDirections.search())
         }
+        addSortToPill(binding)
         binding.homeRecents.setRecycledViewPool(
             org.oxycblt.auxio.home.list.HomePools.of(requireActivity(), "recents")
         )
@@ -1081,6 +1110,42 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val binding = try { requireBinding() } catch (e: Exception) { return }
+        binding.homePager.postDelayed({ if (view != null) checkPageMatches() }, 400)
+    }
+
+    /**
+     * Safety net for a rare glitch seen once: "Canciones" highlighted while the Lists page was showing. It compares the tab with the
+     * page and the page with the fragment it should hold; if they disagree it logs (tag BeyondHome) and puts things right.
+     */
+    private fun checkPageMatches() {
+        val binding = try { requireBinding() } catch (e: Exception) { return }
+        val page = binding.homePager.currentItem
+        val tab = binding.homeTabs.selectedTabPosition
+        if (tab >= 0 && tab != page) {
+            android.util.Log.w("BeyondHome", "tab " + tab + " selected but page " + page + " shown: aligning the tab")
+            binding.homeTabs.getTabAt(page)?.select()
+        }
+        if (page < 3) return
+        val shown = childFragmentManager.findFragmentByTag("f" + page) ?: return
+        val ok =
+            when (homeModel.currentTabTypes.getOrNull(page - 3)) {
+                MusicType.SONGS -> shown is SongListFragment
+                MusicType.ALBUMS -> shown is AlbumListFragment
+                MusicType.ARTISTS -> shown is ArtistListFragment
+                MusicType.GENRES -> shown is GenreListFragment
+                MusicType.PLAYLISTS -> shown is PlaylistListFragment
+                null -> true
+            }
+        if (!ok) {
+            android.util.Log.w("BeyondHome", "page " + page + " holds " + shown.javaClass.simpleName + ": rebuilding the pager")
+            binding.homePager.adapter = HomePagerAdapter(homeModel.currentTabTypes, childFragmentManager, viewLifecycleOwner)
+            binding.homePager.setCurrentItem(page, false)
+        }
+    }
+
     private fun updateCurrentTab(tabType: MusicType) {
         val binding = requireBinding()
 
@@ -1270,6 +1335,54 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
     }
 
     /** The account dialog: photo, name, email; link another account, unlink, sign in. */
+    /** The sort dialog of the tab on screen (it is in the profile menu, and next to the search bar). */
+    private fun openSort() {
+        val directions =
+            when (homeModel.currentTabType.value) {
+                MusicType.SONGS -> HomeFragmentDirections.sortSongs()
+                MusicType.ALBUMS -> HomeFragmentDirections.sortAlbums()
+                MusicType.ARTISTS -> HomeFragmentDirections.sortArtists()
+                MusicType.GENRES -> HomeFragmentDirections.sortGenres()
+                MusicType.PLAYLISTS -> HomeFragmentDirections.sortPlaylists()
+            }
+        findNavController().navigateSafe(directions)
+    }
+
+    /** A sort button inside the end of the search bar. */
+    private fun addSortToPill(binding: FragmentHomeBinding) {
+        val pill: View = binding.homeSearchPill
+        if (pill !is android.view.ViewGroup || pill.findViewWithTag<View>("sort_btn") != null) return
+        val d = resources.displayMetrics.density
+        val ripple = android.util.TypedValue()
+        requireContext().theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+        val button =
+            android.widget.ImageButton(requireContext()).apply {
+                tag = "sort_btn"
+                setImageResource(R.drawable.ic_beyond_sort)
+                setColorFilter(
+                    com.google.android.material.color.MaterialColors.getColor(
+                        this,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    )
+                )
+                setBackgroundResource(ripple.resourceId)
+                contentDescription = "Ordenar"
+                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                setPadding((9 * d).toInt(), (9 * d).toInt(), (9 * d).toInt(), (9 * d).toInt())
+                setOnClickListener { openSort() }
+            }
+        when (pill) {
+            is android.widget.FrameLayout ->
+                pill.addView(
+                    button,
+                    android.widget.FrameLayout.LayoutParams((40 * d).toInt(), (40 * d).toInt(), android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL)
+                        .apply { marginEnd = (6 * d).toInt() },
+                )
+            is android.widget.LinearLayout -> pill.addView(button, android.widget.LinearLayout.LayoutParams((40 * d).toInt(), (40 * d).toInt()))
+            else -> {}
+        }
+    }
+
     private fun showAccountMenu() {
         YtAccountDialog().show(childFragmentManager, "yt_account")
     }

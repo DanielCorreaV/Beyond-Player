@@ -419,7 +419,32 @@ class AccountFragment : Fragment() {
     }
 
     /** Adds all the liked songs to the library, to stream. */
+    private fun dialogIcon(res: Int): android.graphics.drawable.Drawable? {
+        val icon = androidx.core.content.ContextCompat.getDrawable(requireContext(), res)?.mutate() ?: return null
+        androidx.core.graphics.drawable.DrawableCompat.setTint(
+            icon,
+            com.google.android.material.color.MaterialColors.getColor(requireContext(), androidx.appcompat.R.attr.colorPrimary, 0),
+        )
+        return icon
+    }
+
     private fun saveLiked() {
+        val list = tracks
+        if (list.isEmpty()) return
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setIcon(dialogIcon(R.drawable.ic_beyond_heart))
+            .setTitle("Guardar en tu biblioteca")
+            .setMessage(
+                "Esto añadirá tus " + list.size + " canciones con Me gusta de YouTube Music a la biblioteca de Beyond, " +
+                    "junto a tu música, para escucharlas desde internet.\n\n" +
+                    "Las que ya tienes en el teléfono o ya están en la biblioteca se omiten: no se duplican."
+            )
+            .setPositiveButton("Guardar") { _, _ -> doSaveLiked() }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun doSaveLiked() {
         val list = tracks
         if (list.isEmpty()) return
         val context = requireContext().applicationContext
@@ -433,6 +458,22 @@ class AccountFragment : Fragment() {
     }
 
     private fun downloadLiked() {
+        val list = tracks
+        if (list.isEmpty()) return
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setIcon(dialogIcon(R.drawable.ic_beyond_download))
+            .setTitle("Descargar lo que falta")
+            .setMessage(
+                "Esto descargará al teléfono las canciones de tus Me gusta que todavía no tienes " +
+                    "(las que ya están en tu teléfono se omiten).\n\n" +
+                    "Usa datos de internet y espacio de almacenamiento."
+            )
+            .setPositiveButton("Descargar") { _, _ -> doDownloadLiked() }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun doDownloadLiked() {
         val list = tracks
         if (list.isEmpty()) return
         val context = requireContext().applicationContext
@@ -550,7 +591,9 @@ private class AccountHeaderAdapter(
             }
         val play =
             MaterialButton(context).apply {
-                setText(R.string.lbl_yt_play)
+                this.text = "Reproducir"
+                isAllCaps = false
+                maxLines = 1
                 setOnClickListener { onPlay() }
             }
         val download =
@@ -560,22 +603,11 @@ private class AccountHeaderAdapter(
                     com.google.android.material.R.attr.materialButtonOutlinedStyle,
                 )
                 .apply {
-                    setText(R.string.lbl_yt_download_missing)
+                    this.text = "Descargar"
+                    isAllCaps = false
+                    maxLines = 1
                     setOnClickListener { onDownload() }
                 }
-        val actionsRow =
-            LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(play)
-                addView(
-                    download,
-                    LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        )
-                        .apply { marginStart = (8 * d).toInt() },
-                )
-            }
         val save =
             MaterialButton(
                     context,
@@ -583,22 +615,26 @@ private class AccountHeaderAdapter(
                     com.google.android.material.R.attr.materialButtonOutlinedStyle,
                 )
                 .apply {
-                    this.text = "Añadir a mi biblioteca"
+                    this.text = "Guardar"
+                    isAllCaps = false
+                    maxLines = 1
                     setOnClickListener { onSave() }
                 }
+        // One tidy row: the three buttons share the width, nothing is cut or wraps to a second line.
         val actions =
             LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(actionsRow)
-                addView(
-                    save,
-                    LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        )
-                        .apply { topMargin = (4 * d).toInt() },
-                )
+                orientation = LinearLayout.HORIZONTAL
+                for ((i, b) in listOf(play, download, save).withIndex()) {
+                    b.textSize = 13f
+                    b.setPadding((6 * d).toInt(), b.paddingTop, (6 * d).toInt(), b.paddingBottom)
+                    addView(
+                        b,
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            .apply { if (i > 0) marginStart = (8 * d).toInt() },
+                    )
+                }
             }
+
         val side = (16 * d).toInt()
         val root =
             LinearLayout(context).apply {
@@ -619,7 +655,7 @@ private class AccountHeaderAdapter(
                 addView(
                     actions,
                     LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT,
                         )
                         .apply { setMargins(side, (4 * d).toInt(), side, (4 * d).toInt()) },

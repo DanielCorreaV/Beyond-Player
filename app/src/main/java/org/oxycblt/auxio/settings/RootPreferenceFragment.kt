@@ -107,6 +107,22 @@ class RootPreferenceFragment : BasePreferenceFragment(R.xml.preferences_root) {
                 }
             )
         }
+        // Our own entries get their own section at the top, instead of hanging at the end under "Biblioteca".
+        if (preferenceScreen.findPreference<Preference>("beyond_cat") == null) {
+            val screen = preferenceScreen
+            val mine = listOf("beyond_stats", "beyond_dj", "beyond_replay_tour").mapNotNull { screen.findPreference<Preference>(it) }
+            val others = (0 until screen.preferenceCount).map { screen.getPreference(it) }.filter { it !in mine }
+            screen.removeAll()
+            val category =
+                androidx.preference.PreferenceCategory(requireContext()).apply {
+                    key = "beyond_cat"
+                    title = "Beyond Player"
+                    isIconSpaceReserved = false
+                }
+            screen.addPreference(category)
+            mine.forEach { category.addPreference(it) }
+            others.forEach { screen.addPreference(it) }
+        }
     }
 
     override fun onOpenDialogPreference(preference: WrappedDialogPreference) {

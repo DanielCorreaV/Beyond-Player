@@ -16,6 +16,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -23,12 +24,14 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.Window
 import android.webkit.CookieManager
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatDialogFragment
+import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
 import org.oxycblt.auxio.R
@@ -36,9 +39,9 @@ import org.oxycblt.auxio.music.youtube.YtCovers
 import org.oxycblt.auxio.music.youtube.YtSession
 
 /**
- * The account dialog: the photo, name and email of the linked YouTube Music account, arrows to flip
- * between linked accounts, "Cambiar de cuenta" (link another one), "Cerrar sesión" (unlink this one)
- * and, with no account, "Iniciar sesión". It redraws by itself as the name and photo arrive.
+ * The profile window: the photo, name and email of the linked YouTube Music account (arrows to flip between linked accounts),
+ * and shortcuts to the Statistics, the DJ, bringing your lists, the online music settings and switching or closing the account.
+ * It redraws by itself as the name and photo arrive.
  */
 class YtAccountDialog : AppCompatDialogFragment() {
     private var render: (() -> Unit)? = null
@@ -56,20 +59,18 @@ class YtAccountDialog : AppCompatDialogFragment() {
     ): View {
         val context = requireContext()
         val d = resources.displayMetrics.density
-        val onSurface =
-            MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0)
-        val variant =
-            MaterialColors.getColor(
-                context,
-                com.google.android.material.R.attr.colorOnSurfaceVariant,
-                0,
-            )
-        val surface =
-            MaterialColors.getColor(
-                context,
-                com.google.android.material.R.attr.colorSurfaceVariant,
-                0,
-            )
+
+        fun dp(v: Int) = (v * d).toInt()
+
+        fun col(attr: Int) = MaterialColors.getColor(context, attr, 0)
+        val onSurface = col(com.google.android.material.R.attr.colorOnSurface)
+        val variant = col(com.google.android.material.R.attr.colorOnSurfaceVariant)
+        val surface = col(com.google.android.material.R.attr.colorSurfaceVariant)
+        val primary = col(androidx.appcompat.R.attr.colorPrimary)
+        val primaryContainer = col(com.google.android.material.R.attr.colorPrimaryContainer)
+        val onPrimaryContainer = col(com.google.android.material.R.attr.colorOnPrimaryContainer)
+        val error = col(androidx.appcompat.R.attr.colorError)
+        val rowColor = ColorUtils.setAlphaComponent(onSurface, 24)
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         val match = ViewGroup.LayoutParams.MATCH_PARENT
 
@@ -81,10 +82,10 @@ class YtAccountDialog : AppCompatDialogFragment() {
             }
 
         val caption =
-            styled(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge, onSurface)
+            styled(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge, variant)
                 .apply {
-                    text = getString(R.string.lbl_yt_account).uppercase()
-                    letterSpacing = 0.12f
+                    text = "PERFIL"
+                    letterSpacing = 0.14f
                 }
         val avatar =
             ImageView(context).apply {
@@ -100,10 +101,10 @@ class YtAccountDialog : AppCompatDialogFragment() {
         fun arrow(symbol: String, step: Int) =
             TextView(context).apply {
                 text = symbol
-                textSize = 40f
+                textSize = 34f
                 setTextColor(onSurface)
                 gravity = Gravity.CENTER
-                setPadding((8 * d).toInt(), 0, (8 * d).toInt(), (6 * d).toInt())
+                setPadding(dp(10), 0, dp(10), dp(6))
                 setOnClickListener {
                     val n = YtSession.accounts().size
                     if (n > 1) YtSession.switchTo((YtSession.activeIndex() + step + n) % n)
@@ -111,151 +112,270 @@ class YtAccountDialog : AppCompatDialogFragment() {
             }
         val previous = arrow("‹", -1)
         val next = arrow("›", 1)
+        val ring =
+            FrameLayout(context).apply {
+                setPadding(dp(5), dp(5), dp(5), dp(5))
+                background =
+                    GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.TRANSPARENT)
+                        setStroke(dp(3), primary)
+                    }
+                addView(avatar, FrameLayout.LayoutParams(dp(104), dp(104)))
+            }
         val avatarRow =
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 addView(previous)
-                addView(
-                    android.widget.FrameLayout(context).apply {
-                        val ringPad = (5 * d).toInt()
-                        setPadding(ringPad, ringPad, ringPad, ringPad)
-                        background =
-                            GradientDrawable().apply {
-                                shape = GradientDrawable.OVAL
-                                setColor(Color.TRANSPARENT)
-                                setStroke(
-                                    (3 * d).toInt(),
-                                    MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, 0),
-                                )
-                            }
-                        addView(avatar, android.widget.FrameLayout.LayoutParams((112 * d).toInt(), (112 * d).toInt()))
-                    },
-                    LinearLayout.LayoutParams(wrap, wrap).apply {
-                        marginStart = (8 * d).toInt()
-                        marginEnd = (8 * d).toInt()
-                    },
-                )
+                addView(ring, LinearLayout.LayoutParams(wrap, wrap))
                 addView(next)
             }
         val name =
-            styled(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge, onSurface)
+            styled(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall, onSurface)
                 .apply { setTypeface(typeface, android.graphics.Typeface.BOLD) }
         val email =
-            styled(com.google.android.material.R.style.TextAppearance_Material3_BodySmall, variant)
-        val status =
             styled(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium, variant)
+        val status =
+            styled(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge, onPrimaryContainer)
                 .apply {
                     setText(R.string.lbl_yt_logged_in)
-                    setTextColor(
-                        MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnPrimaryContainer, 0)
-                    )
-                    setPadding((14 * d).toInt(), (4 * d).toInt(), (14 * d).toInt(), (4 * d).toInt())
+                    setPadding(dp(14), dp(5), dp(14), dp(5))
                     background =
                         GradientDrawable().apply {
                             cornerRadius = 50 * d
-                            setColor(
-                                MaterialColors.getColor(context, com.google.android.material.R.attr.colorPrimaryContainer, 0)
-                            )
+                            setColor(primaryContainer)
                         }
                 }
 
-        fun textButton(label: Int, onClick: () -> Unit) =
-            MaterialButton(
-                    context,
-                    null,
-                    androidx.appcompat.R.attr.borderlessButtonStyle,
-                )
-                .apply {
-                    setText(label)
-                    setOnClickListener { onClick() }
-                }
-
-        val switchButton = textButton(R.string.lbl_yt_switch) { startLogin() }
-        val logoutButton =
-            textButton(R.string.lbl_yt_logout) { YtSession.logout(requireContext()) }
-        val closeButton = textButton(R.string.lbl_yt_close) { dismissAllowingStateLoss() }
-        val importButton =
-            MaterialButton(
-                    context,
-                    null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                )
-                .apply {
-                    text = "Traer mis listas"
-                    setOnClickListener {
-                        requireActivity()
-                            .supportFragmentManager
-                            .setFragmentResult("yt_import_now", android.os.Bundle())
-                        dismissAllowingStateLoss()
-                    }
-                }
-        val streamButton =
-            MaterialButton(
-                    context,
-                    null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                )
-                .apply {
-                    text = "Música en línea"
-                    setOnClickListener {
-                        org.oxycblt.auxio.music.youtube.YtStreamSettings.show(requireContext())
-                    }
-                }
-        val buttons =
-            LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(logoutButton)
-                addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-                addView(closeButton)
+        val renameLink =
+            TextView(context).apply {
+                text = "✎  Cambiar mi nombre"
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelMedium)
+                setTextColor(variant)
+                setPadding(dp(12), dp(8), dp(12), dp(2))
+                setOnClickListener { askName() }
             }
-        val privacy =
-            styled(com.google.android.material.R.style.TextAppearance_Material3_BodySmall, variant)
-                .apply { setText(R.string.lbl_yt_privacy) }
-
-        val root =
+        val header =
             LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                val p = (24 * d).toInt()
-                setPadding(p, p, p, (16 * d).toInt())
+                setPadding(dp(24), dp(22), dp(24), dp(18))
                 background =
-                    GradientDrawable().apply {
-                        cornerRadius = 28 * d
-                        setColor(surface)
-                    }
+                    GradientDrawable(
+                            GradientDrawable.Orientation.TOP_BOTTOM,
+                            intArrayOf(ColorUtils.setAlphaComponent(primary, 70), Color.TRANSPARENT),
+                        )
+                        .apply { cornerRadii = floatArrayOf(28 * d, 28 * d, 28 * d, 28 * d, 0f, 0f, 0f, 0f) }
                 addView(caption)
-                addView(
-                    avatarRow,
-                    LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (16 * d).toInt() },
-                )
-                addView(
-                    name,
-                    LinearLayout.LayoutParams(match, wrap).apply { topMargin = (16 * d).toInt() },
-                )
+                addView(avatarRow, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = dp(14) })
+                addView(name, LinearLayout.LayoutParams(match, wrap).apply { topMargin = dp(12) })
                 addView(email, LinearLayout.LayoutParams(match, wrap))
+                addView(status, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = dp(10) })
+                addView(renameLink, LinearLayout.LayoutParams(wrap, wrap))
+            }
+
+        val ripple = TypedValue().also { context.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }
+
+        fun row(title: String, subtitle: String, onClick: () -> Unit): LinearLayout =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(12), dp(14), dp(12))
+                background = GradientDrawable().apply { cornerRadius = 16 * d; setColor(rowColor) }
+                foreground = androidx.core.content.ContextCompat.getDrawable(context, ripple.resourceId)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
                 addView(
-                    switchButton,
-                    LinearLayout.LayoutParams(match, wrap).apply { topMargin = (8 * d).toInt() },
+                    LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(
+                            TextView(context).apply {
+                                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall)
+                                setTextColor(onSurface)
+                                text = title
+                            }
+                        )
+                        addView(
+                            TextView(context).apply {
+                                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                                setTextColor(variant)
+                                text = subtitle
+                            }
+                        )
+                    },
+                    LinearLayout.LayoutParams(0, wrap, 1f),
                 )
                 addView(
-                    importButton,
-                    LinearLayout.LayoutParams(match, wrap).apply { topMargin = (8 * d).toInt() },
+                    TextView(context).apply {
+                        text = "›"
+                        textSize = 24f
+                        setTextColor(variant)
+                    }
+                )
+            }
+
+        val activity = requireActivity()
+
+        fun tile(icon: Int, title: String, subtitle: String, onClick: () -> Unit): LinearLayout =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(8), dp(14), dp(8), dp(12))
+                background = GradientDrawable().apply { cornerRadius = 20 * d; setColor(rowColor) }
+                foreground = androidx.core.content.ContextCompat.getDrawable(context, ripple.resourceId)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+                addView(
+                    FrameLayout(context).apply {
+                        background =
+                            GradientDrawable().apply {
+                                shape = GradientDrawable.OVAL
+                                setColor(ColorUtils.setAlphaComponent(primary, 48))
+                            }
+                        addView(
+                            ImageView(context).apply {
+                                setImageResource(icon)
+                                setColorFilter(primary)
+                            },
+                            FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER),
+                        )
+                    },
+                    LinearLayout.LayoutParams(dp(46), dp(46)),
+                )
+
+                addView(
+                    TextView(context).apply {
+                        setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall)
+                        setTextColor(onSurface)
+                        gravity = Gravity.CENTER
+                        text = title
+                    },
+                    LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = dp(8) },
                 )
                 addView(
-                    streamButton,
-                    LinearLayout.LayoutParams(match, wrap).apply { topMargin = (8 * d).toInt() },
+                    TextView(context).apply {
+                        setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                        setTextColor(variant)
+                        gravity = Gravity.CENTER
+                        maxLines = 2
+                        text = subtitle
+                    },
+                    LinearLayout.LayoutParams(match, wrap).apply { topMargin = dp(2) },
                 )
-                addView(status, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = (12 * d).toInt() })
+            }
+
+        val statsRow = tile(R.drawable.ic_beyond_stats, "Estadísticas", "Lo que escuchas") {
+            dismissAllowingStateLoss()
+            org.oxycblt.auxio.stats.StatsDialog.show(activity)
+        }
+        val djRow = tile(R.drawable.ic_beyond_dj, "DJ", "Voz y fuente") {
+            dismissAllowingStateLoss()
+            org.oxycblt.auxio.dj.DjSettings.open(activity)
+        }
+        val importRow = tile(R.drawable.ic_beyond_lists, "Traer listas", "Listas y Me gusta") {
+            requireActivity().supportFragmentManager.setFragmentResult("yt_import_now", android.os.Bundle())
+            dismissAllowingStateLoss()
+        }
+        val streamRow = tile(R.drawable.ic_beyond_cloud, "En línea", "Calidad y datos") {
+            org.oxycblt.auxio.music.youtube.YtStreamSettings.show(requireContext())
+        }
+
+        fun pair(a: View, b: View) =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(a, LinearLayout.LayoutParams(0, match, 1f).apply { marginEnd = dp(5) })
+                addView(b, LinearLayout.LayoutParams(0, match, 1f).apply { marginStart = dp(5) })
+            }
+        val rows =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(4), dp(16), dp(4))
+                addView(pair(statsRow, djRow), LinearLayout.LayoutParams(match, wrap))
+                addView(pair(importRow, streamRow), LinearLayout.LayoutParams(match, wrap).apply { topMargin = dp(10) })
+            }
+
+        val switchLink =
+            TextView(context).apply {
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
+                setTextColor(primary)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                foreground = androidx.core.content.ContextCompat.getDrawable(context, ripple.resourceId)
+                setOnClickListener { startLogin() }
+            }
+        // "Cerrar sesión": a button with a red border and white letters, apart from the close X, so the two are not confused.
+        val logout =
+            com.google.android.material.button.MaterialButton(
+                    context,
+                    null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                )
+                .apply {
+                    setText(R.string.lbl_yt_logout)
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    strokeColor = android.content.res.ColorStateList.valueOf(error)
+                    strokeWidth = dp(2)
+                    cornerRadius = dp(16)
+                    setOnClickListener { YtSession.logout(requireContext()) }
+                }
+        val footer =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(16), dp(14), dp(16), 0)
+                addView(logout, LinearLayout.LayoutParams(match, wrap))
+                addView(switchLink)
+            }
+        val privacy =
+            styled(com.google.android.material.R.style.TextAppearance_Material3_BodySmall, variant)
+                .apply {
+                    text = "Sesión cifrada en este teléfono · solo lectura"
+                    alpha = 0.7f
+                    setPadding(dp(24), dp(4), dp(24), dp(16))
+                }
+
+        val body =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(rows)
+                addView(footer)
+                addView(privacy)
+            }
+        val root =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply { cornerRadius = 28 * d; setColor(surface) }
                 addView(
-                    buttons,
-                    LinearLayout.LayoutParams(match, wrap).apply { topMargin = (16 * d).toInt() },
+                    FrameLayout(context).apply {
+                        addView(header)
+                        // A way to close the panel without tapping outside it.
+                        addView(
+                            FrameLayout(context).apply {
+                                background =
+                                    GradientDrawable().apply {
+                                        shape = GradientDrawable.OVAL
+                                        setColor(ColorUtils.setAlphaComponent(onSurface, 36))
+                                    }
+                                isClickable = true
+                                contentDescription = "Cerrar"
+                                setOnClickListener { dismissAllowingStateLoss() }
+                                addView(
+                                    ImageView(context).apply {
+                                        setImageResource(R.drawable.ic_beyond_close)
+                                        setColorFilter(onSurface)
+                                    },
+                                    FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER),
+                                )
+                            },
+                            FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP or Gravity.END)
+                                .apply { topMargin = dp(12); marginEnd = dp(12) },
+                        )
+                    }
                 )
-                addView(
-                    privacy,
-                    LinearLayout.LayoutParams(match, wrap).apply { topMargin = (12 * d).toInt() },
-                )
+                addView(ScrollView(context).apply { addView(body) }, LinearLayout.LayoutParams(match, wrap))
             }
 
         render = {
@@ -263,24 +383,24 @@ class YtAccountDialog : AppCompatDialogFragment() {
             val account = accounts.getOrNull(YtSession.activeIndex())
             val logged = YtSession.isLoggedIn
             name.text =
-                if (!logged) getString(R.string.lbl_yt_no_account)
+                if (!logged) UserName.get(context)
                 else account?.name?.ifEmpty { null } ?: getString(R.string.lbl_yt_acc_loading)
             val mail = account?.email.orEmpty()
             email.text = mail
             email.visibility = if (logged && mail.isNotEmpty()) View.VISIBLE else View.GONE
             status.visibility = if (logged) View.VISIBLE else View.GONE
-            logoutButton.visibility = if (logged) View.VISIBLE else View.INVISIBLE
-            importButton.visibility = if (logged) View.VISIBLE else View.GONE
+            logout.visibility = if (logged) View.VISIBLE else View.GONE
+            importRow.visibility = if (logged) View.VISIBLE else View.INVISIBLE
+            switchLink.text = if (logged) "Cambiar de cuenta" else "Iniciar sesión"
             val several = accounts.size > 1
             previous.visibility = if (several) View.VISIBLE else View.INVISIBLE
             next.visibility = if (several) View.VISIBLE else View.INVISIBLE
-            switchButton.setText(if (logged) R.string.lbl_yt_switch else R.string.lbl_yt_login)
 
             val photo = account?.photo
             avatar.tag = photo
             if (photo.isNullOrBlank()) {
                 avatar.scaleType = ImageView.ScaleType.FIT_CENTER
-                val pad = (28 * d).toInt()
+                val pad = dp(26)
                 avatar.setPadding(pad, pad, pad, pad)
                 avatar.setImageResource(R.drawable.ic_account_24)
             } else {
@@ -311,7 +431,7 @@ class YtAccountDialog : AppCompatDialogFragment() {
         dialog?.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(
-                (resources.displayMetrics.widthPixels * 0.9f).toInt(),
+                (resources.displayMetrics.widthPixels * 0.92f).toInt(),
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
         }
@@ -320,6 +440,34 @@ class YtAccountDialog : AppCompatDialogFragment() {
     override fun onDestroyView() {
         super.onDestroyView()
         render = null
+    }
+
+    /** Asks how to call the user in the greeting of Home (empty = back to the account name or the generic one). */
+    private fun askName() {
+        val ctx = requireContext()
+        val dens = resources.displayMetrics.density
+        val input =
+            android.widget.EditText(ctx).apply {
+                setText(UserName.custom(ctx))
+                hint = UserName.get(ctx)
+                setSingleLine()
+                filters = arrayOf(android.text.InputFilter.LengthFilter(20))
+            }
+        val box = FrameLayout(ctx).apply {
+            val p = (20 * dens).toInt()
+            setPadding(p, (8 * dens).toInt(), p, 0)
+            addView(input)
+        }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
+            .setTitle("¿Cómo te llamo?")
+            .setMessage("Es el nombre que sale en el saludo de la pantalla de inicio.")
+            .setView(box)
+            .setPositiveButton("Guardar") { _, _ ->
+                UserName.setCustom(ctx, input.text.toString())
+                render?.invoke()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     /** Link (another) account: the web login is cleared so Google asks for the account again. */

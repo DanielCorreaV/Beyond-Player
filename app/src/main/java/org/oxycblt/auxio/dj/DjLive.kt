@@ -197,38 +197,59 @@ object DjLive {
                 setTextColor(fg)
                 setOnClickListener { DjVoice.goOffAir() }
             }
-        val source =
-            MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                setTextColor(fg)
-                setOnClickListener { v ->
-                    val menu = android.widget.PopupMenu(context, v)
-                    DjMix.SHORT.forEachIndexed { i, n -> menu.menu.add(0, i, i, n) }
-                    menu.setOnMenuItemClickListener { item ->
-                        DjMix.setSource(context, item.itemId)
-                        this.text = "Fuente: " + DjMix.SHORT[DjMix.source(context)] + " ▾"
-                        desc.text = describe(DjMix.source(context))
-                        onSource()
-                        true
-                    }
-                    menu.show()
+        // Source: three chips side by side (the chosen one filled), so no menu and no empty corner.
+        val chips = ArrayList<MaterialButton>()
+        fun paintChips() {
+            val cur = DjMix.source(context)
+            chips.forEachIndexed { i, b ->
+                val on = i == cur
+                b.setTextColor(if (on) bg else fg)
+                b.backgroundTintList = android.content.res.ColorStateList.valueOf(if (on) fg else Color.TRANSPARENT)
+                b.strokeColor = android.content.res.ColorStateList.valueOf(Color.argb(if (on) 255 else 90, Color.red(fg), Color.green(fg), Color.blue(fg)))
+            }
+        }
+        val sources =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                DjMix.SHORT.forEachIndexed { i, n ->
+                    val chip =
+                        MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                            text = n
+                            isAllCaps = false
+                            maxLines = 1
+                            textSize = 13f
+                            insetTop = 0
+                            insetBottom = 0
+                            minHeight = dp(36)
+                            cornerRadius = dp(18)
+                            setOnClickListener {
+                                DjMix.setSource(context, i)
+                                desc.text = describe(i)
+                                paintChips()
+                                onSource()
+                            }
+                        }
+                    chips.add(chip)
+                    addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(6) })
                 }
             }
         val row1 =
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(start)
+                addView(start, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(stop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
             }
         val column =
             LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(16), dp(16), dp(14))
+                setPadding(dp(18), dp(18), dp(18), dp(16))
                 addView(head)
                 addView(desc, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
-                addView(row1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-                addView(source, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+                addView(sources, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+                addView(row1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
             }
+
         card.addView(column)
 
         var hello = greeting()
@@ -245,7 +266,8 @@ object DjLive {
             start.text = if (state >= 2) "Nuevo mix" else "Empezar"
             start.isEnabled = state != 1
             stop.visibility = if (state >= 2) View.VISIBLE else View.GONE
-            source.text = "Fuente: " + DjMix.SHORT[src] + " ▾"
+            paintChips()
+
             desc.text = describe(src)
         }
         val listener: (Int) -> Unit = { s -> render(s) }

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Beyond logo, drawn as a vector so it is sharp at any size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="852"
+    android:viewportHeight="852">
+    <path
+        android:pathData="M0,426 a426,426 0 1,0 852,0 a426,426 0 1,0 -852,0 z"
+        android:fillColor="#515352" />
+    <path
+        android:pathData="M16,426 a410,410 0 1,0 820,0 a410,410 0 1,0 -820,0 z"
+        android:fillColor="#181818" />
+    <path
+        android:pathData="M63.5,426 a362.5,362.5 0 1,0 725,0 a362.5,362.5 0 1,0 -725,0 z"
+        android:strokeColor="#BDBDBC"
+        android:strokeWidth="7" />
+    <path
+        android:pathData="M80,426 a346,346 0 1,0 692,0 a346,346 0 1,0 -692,0 z"
+        android:strokeColor="#C4C5C1"
+        android:strokeWidth="7.5" />
+    <path
+        android:pathData="M211,426 a215,215 0 1,0 430,0 a215,215 0 1,0 -430,0 z"
+        android:fillColor="#FD7C20" />
+    <path
+        android:pathData="M348,289 L348,562 L584,425 z"
+        android:fillColor="#FFFFFF" />
+</vector>

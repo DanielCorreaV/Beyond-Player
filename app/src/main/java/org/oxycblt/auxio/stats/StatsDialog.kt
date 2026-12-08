@@ -270,7 +270,7 @@ object StatsDialog {
             for ((n, c) in listOf(r.plays.toString() to "canciones", time to "escuchadas", r.days.toString() to "días con música")) {
                 tiles.addView(
                     tile(n, c),
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
                         marginStart = dp(4)
                         marginEnd = dp(4)
                     },

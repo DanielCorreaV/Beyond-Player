@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Based on Ionicons "person-circle-outline" (c) Ionic, MIT License. Tinted from code. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path
+        android:pathData="M258.9 48 C141.92 46.42 46.42 141.92 48 258.9 c1.56 112.19 92.91 203.54 205.1 205.1 c117 1.6 212.48 -93.9 210.88 -210.88 C462.44 140.91 371.09 49.56 258.9 48 z m126.42 327.25 a4,4 0 0 1 -6.14,-.32 a124.27,124.27 0 0 0 -32.35,-29.59 C321.37 329 289.11 320 256 320 s-65.37 9 -90.83 25.34 a124.24,124.24 0 0 0 -32.35,29.58 a4,4 0 0 1 -6.14,.32 A175.32,175.32 0 0 1 80,259 c-1.63 -97.31 78.22 -178.76 175.57 -179 S432 158.81 432 256 a175.32,175.32 0 0 1 -46.68,119.25 z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M256 144 c-19.72 0 -37.55 7.39 -50.22 20.82 s-19 32 -17.57 51.93 C191.11 256 221.52 288 256 288 s64.83 -32 67.79 -71.24 c1.48 -19.74 -4.8 -38.14 -17.68 -51.82 C293.39 151.44 275.59 144 256 144 z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

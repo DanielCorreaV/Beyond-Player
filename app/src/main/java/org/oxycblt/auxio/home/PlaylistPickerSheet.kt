@@ -191,6 +191,18 @@ class PlaylistPickerSheet : BackportBottomSheetDialogFragment() {
                     val url = item.thumbnail
                     image.tag = url
                     image.setImageDrawable(null)
+                    if (id == "LM") {
+                        // The liked songs have no cover: a heart.
+                        val pad = (18 * context.resources.displayMetrics.density).toInt()
+                        image.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        image.setPadding(pad, pad, pad, pad)
+                        image.setImageResource(org.oxycblt.auxio.R.drawable.ic_beyond_heart)
+                        image.setColorFilter(MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, 0))
+                    } else {
+                        image.scaleType = ImageView.ScaleType.CENTER_CROP
+                        image.setPadding(0, 0, 0, 0)
+                        image.clearColorFilter()
+                    }
                     if (!url.isNullOrBlank()) {
                         val cached = YtCovers.cached(context, url)
                         if (cached != null) {

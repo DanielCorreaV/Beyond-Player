@@ -285,7 +285,18 @@ constructor(
      */
     fun addLikesToLibrary(tracks: List<YtTrack>, onDone: (added: Int, total: Int) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
-            val added = YtLibrary.addAll(tracks)
+            val onPhone =
+                try {
+                    val local = musicRepository.library?.songs.orEmpty().filter { it.uri.scheme != "yt" }
+                    val remote =
+                        tracks.map { org.oxycblt.auxio.music.youtube.RemoteTrack(it.videoId, it.title, it.artist, it.durationSec) }
+                    val missingIds = org.oxycblt.auxio.music.youtube.SongMatcher.match(remote, local).missing.mapNotNull { it.videoId }.toSet()
+                    tracks.filter { it.videoId !in missingIds }.map { it.videoId }.toSet()
+                } catch (e: Exception) {
+                    emptySet<String>()
+                }
+            // Songs already on the phone (same check as the lists) are not brought as cloud copies; the rest skip the ones already saved.
+            val added = YtLibrary.addAll(tracks.filter { it.videoId !in onPhone })
             if (added > 0) {
                 YtLibrary.ensureCovers(appContext)
                 refreshYouTubeLibrary()
