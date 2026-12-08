@@ -212,6 +212,30 @@ object YtSession {
         }
     }
 
+    /** Sign out of the account at [index], which is not necessarily the active one; the others stay. */
+    fun logoutAt(context: Context, index: Int) {
+        appContext = context.applicationContext
+        var sessionChanged = false
+        val left =
+            synchronized(lock) {
+                if (index in entries.indices) {
+                    entries.removeAt(index)
+                    if (index == active) sessionChanged = true else if (index < active) active -= 1
+                }
+                active = if (entries.isEmpty()) 0 else active.coerceIn(0, entries.size - 1)
+                entries.size
+            }
+        persist()
+        if (sessionChanged) YtExplore.clearCache()
+        loggedIn.value = left > 0
+        bump(sessionChanged)
+        if (sessionChanged && left > 0) ensureProfile()
+        runCatching {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        }
+    }
+
     /** YouTube refused the session (it expired or was closed from another place). */
     fun onAuthRejected() {
         if (appContext == null || !isLoggedIn) return

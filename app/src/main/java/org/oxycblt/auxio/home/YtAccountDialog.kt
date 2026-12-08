@@ -45,6 +45,7 @@ import org.oxycblt.auxio.music.youtube.YtSession
  */
 class YtAccountDialog : AppCompatDialogFragment() {
     private var render: (() -> Unit)? = null
+    private var focus = -1
 
     override fun onCreateDialog(savedInstanceState: Bundle?): android.app.Dialog {
         val dialog = super.onCreateDialog(savedInstanceState)
@@ -107,7 +108,10 @@ class YtAccountDialog : AppCompatDialogFragment() {
                 setPadding(dp(10), 0, dp(10), dp(6))
                 setOnClickListener {
                     val n = YtSession.accounts().size
-                    if (n > 1) YtSession.switchTo((YtSession.activeIndex() + step + n) % n)
+                    if (n > 1) {
+                        focus = (focus + step + n) % n
+                        render?.invoke()
+                    }
                 }
             }
         val previous = arrow("‹", -1)
@@ -156,6 +160,15 @@ class YtAccountDialog : AppCompatDialogFragment() {
                 setPadding(dp(12), dp(8), dp(12), dp(2))
                 setOnClickListener { askName() }
             }
+        val selectButton =
+            com.google.android.material.button.MaterialButton(context).apply {
+                setText("Usar esta cuenta")
+                isAllCaps = false
+                cornerRadius = dp(20)
+                visibility = View.GONE
+                // The arrows only look at the other accounts; the switch (and its requests) happens here.
+                setOnClickListener { YtSession.switchTo(focus) }
+            }
         val header =
             LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -172,6 +185,7 @@ class YtAccountDialog : AppCompatDialogFragment() {
                 addView(name, LinearLayout.LayoutParams(match, wrap).apply { topMargin = dp(12) })
                 addView(email, LinearLayout.LayoutParams(match, wrap))
                 addView(status, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = dp(10) })
+                addView(selectButton, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = dp(10) })
                 addView(renameLink, LinearLayout.LayoutParams(wrap, wrap))
             }
 
@@ -297,14 +311,21 @@ class YtAccountDialog : AppCompatDialogFragment() {
                 addView(pair(importRow, streamRow), LinearLayout.LayoutParams(match, wrap).apply { topMargin = dp(10) })
             }
 
+        // "Agregar cuenta": same shape as the sign out button, with the color of the app as border.
         val switchLink =
-            TextView(context).apply {
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
-                setTextColor(primary)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                foreground = androidx.core.content.ContextCompat.getDrawable(context, ripple.resourceId)
-                setOnClickListener { startLogin() }
-            }
+            com.google.android.material.button.MaterialButton(
+                    context,
+                    null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                )
+                .apply {
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    strokeColor = android.content.res.ColorStateList.valueOf(primary)
+                    strokeWidth = dp(2)
+                    cornerRadius = dp(16)
+                    setOnClickListener { startLogin() }
+                }
         // "Cerrar sesión": a button with a red border and white letters, apart from the close X, so the two are not confused.
         val logout =
             com.google.android.material.button.MaterialButton(
@@ -313,21 +334,21 @@ class YtAccountDialog : AppCompatDialogFragment() {
                     com.google.android.material.R.attr.materialButtonOutlinedStyle,
                 )
                 .apply {
-                    setText(R.string.lbl_yt_logout)
+                    setText("Cerrar esta sesión")
                     isAllCaps = false
                     setTextColor(Color.WHITE)
                     strokeColor = android.content.res.ColorStateList.valueOf(error)
                     strokeWidth = dp(2)
                     cornerRadius = dp(16)
-                    setOnClickListener { YtSession.logout(requireContext()) }
+                    setOnClickListener { YtSession.logoutAt(requireContext(), focus) }
                 }
         val footer =
             LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(dp(16), dp(14), dp(16), 0)
-                addView(logout, LinearLayout.LayoutParams(match, wrap))
-                addView(switchLink)
+                addView(switchLink, LinearLayout.LayoutParams(match, wrap))
+                addView(logout, LinearLayout.LayoutParams(match, wrap).apply { topMargin = dp(8) })
             }
         val privacy =
             styled(com.google.android.material.R.style.TextAppearance_Material3_BodySmall, variant)
@@ -380,18 +401,22 @@ class YtAccountDialog : AppCompatDialogFragment() {
 
         render = {
             val accounts = YtSession.accounts()
-            val account = accounts.getOrNull(YtSession.activeIndex())
+            if (focus !in accounts.indices) focus = YtSession.activeIndex().coerceIn(0, (accounts.size - 1).coerceAtLeast(0))
+            val account = accounts.getOrNull(focus)
             val logged = YtSession.isLoggedIn
             name.text =
                 if (!logged) UserName.get(context)
-                else account?.name?.ifEmpty { null } ?: getString(R.string.lbl_yt_acc_loading)
+                else account?.name?.ifEmpty { null } ?: (if (focus == YtSession.activeIndex()) getString(R.string.lbl_yt_acc_loading) else "Cuenta " + (focus + 1))
             val mail = account?.email.orEmpty()
             email.text = mail
             email.visibility = if (logged && mail.isNotEmpty()) View.VISIBLE else View.GONE
-            status.visibility = if (logged) View.VISIBLE else View.GONE
+            val isActive = focus == YtSession.activeIndex()
+            status.visibility = if (logged && isActive) View.VISIBLE else View.GONE
+            selectButton.visibility = if (logged && !isActive) View.VISIBLE else View.GONE
+            caption.text = if (accounts.size > 1) "PERFIL  ·  " + (focus + 1) + " DE " + accounts.size else "PERFIL"
             logout.visibility = if (logged) View.VISIBLE else View.GONE
             importRow.visibility = if (logged) View.VISIBLE else View.INVISIBLE
-            switchLink.text = if (logged) "Cambiar de cuenta" else "Iniciar sesión"
+            switchLink.text = if (logged) "Agregar cuenta" else "Iniciar sesión"
             val several = accounts.size > 1
             previous.visibility = if (several) View.VISIBLE else View.INVISIBLE
             next.visibility = if (several) View.VISIBLE else View.INVISIBLE
