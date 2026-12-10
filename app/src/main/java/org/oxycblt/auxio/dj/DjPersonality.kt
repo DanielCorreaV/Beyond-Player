@@ -10,8 +10,10 @@ object DjDefaults {
     const val TALK_MID = true
     const val TALK_END = false
     const val TALK_REACT = true
-    const val RATE = 1.0f
+    const val RATE = 1.1f
     const val PITCH = 1.0f
+    /** The voice the DJ starts with (if the phone does not have it, the one of the phone is used). */
+    const val VOICE = "es-us-x-esd-local"
     /** Loudness boost in millibels (1500 = +15 dB). */
     const val GAIN = 1500
     /** 0 = Animado, 1 = Tranquilo, 2 = Con humor. */

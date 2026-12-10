@@ -204,6 +204,18 @@ class PlaybackPanelFragment :
                     )
                     .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             }
+            
+            // Order of the buttons: awake (eye), sleep timer, lyrics, equalizer.
+            val wanted = listOf(R.id.action_keep_awake, R.id.action_sleep_timer, R.id.action_lyrics, R.id.action_open_equalizer)
+            val saved = wanted.mapNotNull { id -> menu.findItem(id)?.let { Triple(id, it.title, it.icon) } }
+            if (saved.size == wanted.size) {
+                menu.clear()
+                saved.forEachIndexed { i, (id, title, icon) ->
+                    menu.add(android.view.Menu.NONE, id, i, title)
+                        .setIcon(icon)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                }
+            }
             (this as? org.oxycblt.auxio.ui.AuxioToolbar)?.refreshMenu()
         }
 

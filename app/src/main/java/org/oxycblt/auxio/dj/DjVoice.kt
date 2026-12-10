@@ -371,7 +371,7 @@ object DjVoice {
 
     private fun configure(t: TextToSpeech, app: Context) {
         val p = prefs(app)
-        val name = p.getString("voice_name", null)
+        val name = p.getString("voice_name", null) ?: DjDefaults.VOICE
         if (name != null) {
             try {
                 t.voices?.firstOrNull { it.name == name }?.let { t.voice = it }

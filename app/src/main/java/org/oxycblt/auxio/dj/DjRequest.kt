@@ -20,6 +20,9 @@ import org.oxycblt.musikr.Song
  * current one the DJ looks at everything you asked, puts it in order, plays it and builds the rest of the mix around it.
  */
 object DjRequest {
+    /** The activity of the menu that was just closed. */
+    @Volatile var host: java.lang.ref.WeakReference<FragmentActivity>? = null
+
     private val main = Handler(Looper.getMainLooper())
     private val marks = ConcurrentHashMap<String, String>()
     private val pending = ArrayList<Song>()
@@ -48,15 +51,89 @@ object DjRequest {
         Toast.makeText(c, msg, Toast.LENGTH_SHORT).show()
     }
 
-    /** The two ways to ask. */
+    /** The two ways to ask: two cards in a dialog, with the look of the lists of the app (orange icon square, soft card). */
     fun choose(activity: FragmentActivity, song: Song) {
-        val name = song.name.resolve(activity)
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("Pedir al DJ")
-            .setMessage("«" + name + "»")
-            .setItems(arrayOf("Siguiente (cuando termine esta canción)", "De inmediato")) { _, which -> ask(activity, song, which == 1) }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        val d = activity.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        var dialog: androidx.appcompat.app.AlertDialog? = null
+        val ink = com.google.android.material.color.MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnSurface, 0)
+        val accent = com.google.android.material.color.MaterialColors.getColor(activity, androidx.appcompat.R.attr.colorPrimary, 0)
+        val onAccent = com.google.android.material.color.MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnPrimary, 0)
+        val wrap = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        val match = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        val column = android.widget.LinearLayout(activity)
+        column.orientation = android.widget.LinearLayout.VERTICAL
+        column.setPadding(dp(20), dp(24), dp(20), dp(4))
+
+        fun label(t: String, style: Int, alpha: Float) =
+            android.widget.TextView(activity).apply {
+                setTextAppearance(style)
+                this.text = t
+                this.alpha = alpha
+            }
+        fun square(icon: Int, size: Int, radius: Int): android.view.View {
+            val box = android.widget.FrameLayout(activity)
+            box.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(accent)
+                cornerRadius = dp(radius).toFloat()
+            }
+            val img = android.widget.ImageView(activity)
+            img.setImageResource(icon)
+            img.setColorFilter(onAccent)
+            box.addView(img, android.widget.FrameLayout.LayoutParams(dp(size / 2), dp(size / 2), android.view.Gravity.CENTER))
+            box.layoutParams = android.widget.LinearLayout.LayoutParams(dp(size), dp(size))
+            return box
+        }
+
+        // Head: the DJ, the title and the song.
+        val head = android.widget.LinearLayout(activity)
+        head.gravity = android.view.Gravity.CENTER_VERTICAL
+        head.addView(square(org.oxycblt.auxio.R.drawable.ic_beyond_dj, 48, 24))
+        val headText = android.widget.LinearLayout(activity)
+        headText.orientation = android.widget.LinearLayout.VERTICAL
+        headText.setPadding(dp(14), 0, 0, 0)
+        headText.addView(label("Pedir al DJ", com.google.android.material.R.style.TextAppearance_Material3_TitleLarge, 1f))
+        headText.addView(
+            label(song.name.resolve(activity), com.google.android.material.R.style.TextAppearance_Material3_BodyMedium, 0.7f).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+        )
+        head.addView(headText, android.widget.LinearLayout.LayoutParams(0, wrap, 1f))
+        column.addView(head, android.widget.LinearLayout.LayoutParams(match, wrap).apply { bottomMargin = dp(18) })
+
+        fun card(icon: Int, title: String, help: String, now: Boolean) {
+            val r = android.widget.LinearLayout(activity)
+            r.orientation = android.widget.LinearLayout.HORIZONTAL
+            r.gravity = android.view.Gravity.CENTER_VERTICAL
+            r.setPadding(dp(14), dp(14), dp(16), dp(14))
+            val shape = android.graphics.drawable.GradientDrawable().apply {
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(ink, 22))
+                cornerRadius = dp(20).toFloat()
+            }
+            r.background =
+                android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(ink, 40)),
+                    shape,
+                    null,
+                )
+            r.isClickable = true
+            r.addView(square(icon, 44, 14))
+            val text = android.widget.LinearLayout(activity)
+            text.orientation = android.widget.LinearLayout.VERTICAL
+            text.setPadding(dp(14), 0, 0, 0)
+            text.addView(label(title, com.google.android.material.R.style.TextAppearance_Material3_TitleMedium, 1f))
+            text.addView(label(help, com.google.android.material.R.style.TextAppearance_Material3_BodySmall, 0.7f))
+            r.addView(text, android.widget.LinearLayout.LayoutParams(0, wrap, 1f))
+            r.setOnClickListener {
+                dialog?.dismiss()
+                ask(activity, song, now)
+            }
+            column.addView(r, android.widget.LinearLayout.LayoutParams(match, wrap).apply { bottomMargin = dp(10) })
+        }
+        card(org.oxycblt.auxio.R.drawable.ic_skip_next_24, "Siguiente", "Suena al terminar esta canción. Puedes pedir más.", false)
+        card(org.oxycblt.auxio.R.drawable.ic_play_24, "De inmediato", "El DJ cambia el mix ahora, alrededor de esta canción.", true)
+        dialog = MaterialAlertDialogBuilder(activity).setView(column).setNegativeButton("Cancelar", null).show()
     }
 
     fun ask(activity: FragmentActivity, song: Song, now: Boolean) {

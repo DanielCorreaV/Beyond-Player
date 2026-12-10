@@ -219,7 +219,7 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                     override fun onPageSelected(position: Int) {
                         lastPage = position
                         // Also checked after every page change (the glitch shows up when you land on the page).
-                        view?.postDelayed({ if (view != null) checkPageMatches() }, 500)
+                        view?.postDelayed({ if (view != null) checkPageMatches() }, 120)
                         if (pageRestored) {
                             try {
                                 requireContext().getSharedPreferences("beyond_ui", 0).edit()
@@ -1132,6 +1132,33 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
             android.util.Log.w("BeyondHome", "tab " + tab + " selected but page " + page + " shown: aligning the tab")
             binding.homeTabs.getTabAt(page)?.select()
         }
+        // Found in the log: after the app was closed, pages of the OLD session (f5, f6, f7) came back from the saved state and one of them
+        // (the Lists page) covered the page that was asked for. Pages that are not the current one but show, or a current page that is
+        // missing, are cleared and the pager is built again.
+        val idle = binding.homePager.scrollState == ViewPager2.SCROLL_STATE_IDLE
+        // Still moving: look again in a moment (it was only checked once and the pager had not stopped).
+        if (!idle) view?.postDelayed({ if (view != null) checkPageMatches() }, 400)
+        if (rebuilds < 3) {
+            val current = "f" + page
+            val stale =
+                childFragmentManager.fragments.filter { f ->
+                    val t = f.tag
+                    t != null && t.startsWith("f") && f.isVisible &&
+                        (t.substring(1).toIntOrNull() ?: -99).let { it < page - 1 || it > page + 1 }
+                }
+            val missing = idle && childFragmentManager.findFragmentByTag(current) == null
+            if (stale.isNotEmpty() || missing) {
+                rebuilds++
+                android.util.Log.w(
+                    "BeyondHome",
+                    "page " + page + ": stale=" + stale.map { it.tag } + " missing=" + missing + ": clearing the pages and rebuilding"
+                )
+                purgeStalePages()
+                binding.homePager.adapter = HomePagerAdapter(homeModel.currentTabTypes, childFragmentManager, viewLifecycleOwner)
+                binding.homePager.setCurrentItem(page, false)
+                return
+            }
+        }
         if (page < 3) return
         val shown = childFragmentManager.findFragmentByTag("f" + page) ?: return
         val ok =
@@ -1183,6 +1210,8 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
         }
         return null
     }
+
+    private var rebuilds = 0
 
     /** Removes every page fragment of the pager from the fragment manager (the next adapter creates them again). */
     private fun purgeStalePages() {

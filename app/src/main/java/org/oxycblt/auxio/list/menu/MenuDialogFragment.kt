@@ -186,6 +186,12 @@ abstract class MenuDialogFragment<M : Menu> :
                 it.isEnabled = !disabledIds.contains(it.itemId)
                 it
             }
+        // "Pedir al DJ" goes right after "Añadir a la cola", not at the bottom.
+        visible.firstOrNull { it.itemId == org.oxycblt.auxio.dj.DjMix.MENU_ID }?.let { dj ->
+            visible.remove(dj)
+            val at = visible.indexOfFirst { it.itemId == org.oxycblt.auxio.R.id.action_queue_add }
+            visible.add(if (at >= 0) at + 1 else minOf(2, visible.size), dj)
+        }
         menuAdapter.update(visible, UpdateInstructions.Diff)
 
         // Delegate to impl how to show music
@@ -195,6 +201,8 @@ abstract class MenuDialogFragment<M : Menu> :
     final override fun onClick(item: MenuItem, viewHolder: RecyclerView.ViewHolder) {
         // All option selections close the dialog currently.
         // TODO: This should change if the app is 100% migrated to menu dialogs
+        // "Pedir al DJ" needs the activity, which the menu no longer has once it is closed.
+        org.oxycblt.auxio.dj.DjRequest.host = java.lang.ref.WeakReference(activity)
         findNavController().navigateUp()
         // Delegate to impl on how to handle items
         @Suppress("UNCHECKED_CAST") onClick(item, menuModel.currentMenu.value as M)
