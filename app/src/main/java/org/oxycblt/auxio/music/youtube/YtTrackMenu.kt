@@ -23,6 +23,8 @@ object YtTrackMenu {
     private const val ARTIST = 4
     private const val SAVE = 5
     private const val DOWNLOAD = 6
+    private const val DJ_ASK = 7
+
 
     fun show(fragment: Fragment, anchor: View, track: YtTrack) {
         val context = anchor.context
@@ -38,6 +40,8 @@ object YtTrackMenu {
             }
             menu.add(0, SAVE, 4, context.getString(R.string.lbl_ytm_save))
             menu.add(0, DOWNLOAD, 5, context.getString(R.string.lbl_yt_download))
+            if (org.oxycblt.auxio.dj.DjVoice.state != 0) menu.add(0, DJ_ASK, 6, "Pedir al DJ")
+
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     PLAY_NEXT ->
@@ -61,7 +65,12 @@ object YtTrackMenu {
                                 )
                                 .show()
                         }
+                    DJ_ASK ->
+                        music.addYouTubeSong(track) { song ->
+                            org.oxycblt.auxio.dj.DjRequest.choose(fragment.requireActivity(), song)
+                        }
                     ARTIST -> openArtist(fragment, track.artist)
+
                     DOWNLOAD -> {
                         val app = context.applicationContext
                         YtDownloadDialog.askNotificationPermission(context)

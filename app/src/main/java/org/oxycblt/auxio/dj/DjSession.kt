@@ -78,6 +78,8 @@ object DjSession {
     /** A new mix joins the queue. */
     fun add(context: Context, picks: List<DjMix.Pick>, theme: DjMix.Theme, continued: Boolean) {
         val mixNo = ++mixCount
+        // Entries of songs that were skipped (and so never spoken about) do not pile up.
+        map.entries.removeIf { it.value.mix < mixNo - 2 }
         val prev = lastTheme
         lastTheme = theme
         requested = false

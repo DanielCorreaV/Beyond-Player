@@ -218,6 +218,8 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
                 object : ViewPager2.OnPageChangeCallback() {
                     override fun onPageSelected(position: Int) {
                         lastPage = position
+                        // Also checked after every page change (the glitch shows up when you land on the page).
+                        view?.postDelayed({ if (view != null) checkPageMatches() }, 500)
                         if (pageRestored) {
                             try {
                                 requireContext().getSharedPreferences("beyond_ui", 0).edit()
@@ -1122,6 +1124,8 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
      */
     private fun checkPageMatches() {
         val binding = try { requireBinding() } catch (e: Exception) { return }
+        describePages(binding)
+
         val page = binding.homePager.currentItem
         val tab = binding.homeTabs.selectedTabPosition
         if (tab >= 0 && tab != page) {
@@ -1141,8 +1145,54 @@ class HomeFragment : SelectionFragment<FragmentHomeBinding>() {
             }
         if (!ok) {
             android.util.Log.w("BeyondHome", "page " + page + " holds " + shown.javaClass.simpleName + ": rebuilding the pager")
+            // The wrong page stays in the fragment manager even with a new adapter (the new one finds it by its tag): remove them all first.
+            purgeStalePages()
             binding.homePager.adapter = HomePagerAdapter(homeModel.currentTabTypes, childFragmentManager, viewLifecycleOwner)
             binding.homePager.setCurrentItem(page, false)
+        }
+    }
+
+    /** Writes in the log (tag BeyondHome, level I) what every tab, page and list holds, to see what the glitch looks like. */
+    private fun describePages(binding: FragmentHomeBinding) {
+        try {
+            val sb = StringBuilder()
+            sb.append("tab=").append(binding.homeTabs.selectedTabPosition)
+                .append(" (").append(binding.homeTabs.getTabAt(binding.homeTabs.selectedTabPosition)?.text).append(")")
+                .append(" page=").append(binding.homePager.currentItem)
+                .append(" types=").append(homeModel.currentTabTypes)
+                .append(" saved=").append(homeModel.currentTabType.value)
+            for (f in childFragmentManager.fragments) {
+                sb.append("\n   ").append(f.tag).append(" ").append(f.javaClass.simpleName)
+                    .append(" visible=").append(f.isVisible).append(" resumed=").append(f.isResumed)
+                val rv = f.view?.let { findRecycler(it) }
+                if (rv != null) {
+                    sb.append(" list=").append(rv.adapter?.javaClass?.simpleName).append("[").append(rv.adapter?.itemCount).append("]")
+                        .append(" shown=").append(rv.isShown)
+                }
+            }
+            android.util.Log.i("BeyondHome", sb.toString())
+        } catch (e: Exception) {
+            android.util.Log.w("BeyondHome", "describePages: " + e.message)
+        }
+    }
+
+    private fun findRecycler(v: android.view.View): androidx.recyclerview.widget.RecyclerView? {
+        if (v is androidx.recyclerview.widget.RecyclerView) return v
+        if (v is android.view.ViewGroup) {
+            for (i in 0 until v.childCount) findRecycler(v.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
+
+    /** Removes every page fragment of the pager from the fragment manager (the next adapter creates them again). */
+    private fun purgeStalePages() {
+        try {
+            val fm = childFragmentManager
+            val tx = fm.beginTransaction()
+            for (f in fm.fragments) if (f.tag?.startsWith("f") == true) tx.remove(f)
+            tx.commitNowAllowingStateLoss()
+        } catch (e: Exception) {
+            android.util.Log.w("BeyondHome", "could not clear the pages: " + e.message)
         }
     }
 

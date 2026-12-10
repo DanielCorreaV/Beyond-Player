@@ -172,6 +172,13 @@ abstract class MenuDialogFragment<M : Menu> :
             }
         }
 
+        // With the DJ on the air, any song can be asked for.
+        if (casted is Menu.ForSong && org.oxycblt.auxio.dj.DjVoice.state != 0) {
+            builder
+                .add(0, org.oxycblt.auxio.dj.DjMix.MENU_ID, 0, "Pedir al DJ")
+                .setIcon(org.oxycblt.auxio.R.drawable.ic_beyond_dj)
+        }
+
         // Disable any menu options as specified by the impl
         val disabledIds = getDisabledItemIds(casted)
         val visible =

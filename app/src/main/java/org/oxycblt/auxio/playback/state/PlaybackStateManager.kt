@@ -183,6 +183,9 @@ interface PlaybackStateManager {
     /** Removes the whole "play next" row from the queue. */
     fun clearNextUp()
 
+    /** Removes every song after the current one. */
+    fun clearUpcoming()
+
 
     /**
      * (Re)shuffle or (Re)order this instance.
@@ -567,6 +570,12 @@ class PlaybackStateManagerImpl @Inject constructor() : PlaybackStateManager {
     override fun clearNextUp() {
         val from = stateMirror.index + 1
         repeat(nextUpCount()) { removeQueueItem(from) }
+    }
+
+    @Synchronized
+    override fun clearUpcoming() {
+        val from = stateMirror.index + 1
+        repeat(maxOf(0, stateMirror.queue.size - from)) { removeQueueItem(from) }
     }
 
     @Synchronized

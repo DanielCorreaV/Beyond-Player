@@ -341,6 +341,67 @@ constructor(
         buildDjMix(play, say, false)
     }
 
+    /**
+     * "Pedir al DJ": a mix built around [songs] (the first ones, in order), with the rest chosen from what they are like.
+     * [now] plays it right away; otherwise the songs and the new mix replace what was waiting in the queue.
+     */
+    fun djRequest(
+        play: org.oxycblt.auxio.playback.PlaybackViewModel,
+        songs: List<Song>,
+        now: Boolean,
+        done: (Boolean) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val library = musicRepository.library?.songs.orEmpty()
+            val noNet = !org.oxycblt.auxio.dj.DjMix.isOnline(appContext)
+            val src = org.oxycblt.auxio.dj.DjMix.source(appContext)
+            val offline = noNet || src == 1
+            val anchors = songs.map { org.oxycblt.auxio.dj.DjMix.Pick.Local(it, "request") }
+            val keys = songs.map { org.oxycblt.auxio.dj.DjMix.keyOf(it) }.toSet()
+            val rest =
+                try {
+                    org.oxycblt.auxio.dj.DjMix.build(
+                        appContext, library, favoriteUids.value, (10 - anchors.size).coerceAtLeast(6), null, false, offline,
+                        System.currentTimeMillis() + 6000, src, anchors,
+                    )
+                } catch (e: Exception) {
+                    L.w("DJ request mix failed: ${e.message}")
+                    emptyList()
+                }
+            val picks: List<org.oxycblt.auxio.dj.DjMix.Pick> =
+                anchors + rest.filter { p ->
+                    val k =
+                        when (p) {
+                            is org.oxycblt.auxio.dj.DjMix.Pick.Local -> org.oxycblt.auxio.dj.DjMix.keyOf(p.song)
+                            is org.oxycblt.auxio.dj.DjMix.Pick.Cloud -> "yt:" + p.track.videoId
+                        }
+                    k !in keys
+                }
+            org.oxycblt.auxio.dj.DjVoice.log("pedido: mix de " + picks.size + " canciones (" + (if (now) "de inmediato" else "siguiente") + ")")
+            viewModelScope.launch(Dispatchers.IO) {
+                kotlinx.coroutines.coroutineScope {
+                    picks.filterIsInstance<org.oxycblt.auxio.dj.DjMix.Pick.Cloud>().forEach { p ->
+                        p.track.thumbnailUrl?.let { url ->
+                            launch { org.oxycblt.auxio.music.youtube.YtCovers.fetch(appContext, url) }
+                        }
+                    }
+                }
+            }
+            withContext(Dispatchers.Main) {
+                val theme = org.oxycblt.auxio.dj.DjMix.themeOf(appContext, picks)
+                org.oxycblt.auxio.dj.DjSession.add(appContext, picks, theme, false)
+                for (k in keys) org.oxycblt.auxio.dj.DjRequest.mark(k, if (now) "now" else "next")
+                if (now) {
+                    playDjPicks(play, picks, false)
+                } else {
+                    play.clearUpcoming()
+                    playDjPicks(play, picks, true)
+                }
+                done(true)
+            }
+        }
+    }
+
     private class PreparedDj(val picks: List<org.oxycblt.auxio.dj.DjMix.Pick>, val src: Int, val offline: Boolean, val at: Long)
 
     @Volatile private var preparedDj: PreparedDj? = null

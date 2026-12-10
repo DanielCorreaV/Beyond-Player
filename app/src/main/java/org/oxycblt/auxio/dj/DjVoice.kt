@@ -91,6 +91,8 @@ object DjVoice {
 
     /** A mix started: the DJ is on the air. */
     fun goOnAir() {
+        DjMemory.snapshot("al empezar el mix")
+        DjMemory.startBeat()
         airOn = true
         preparing = false
         refreshState()
@@ -135,6 +137,7 @@ object DjVoice {
         synchronized(events) {
             events.addLast(t + " " + msg)
             android.util.Log.d("BeyondDJ", msg)
+            DjMemory.persist(t + " " + msg)
             while (events.size > 60) events.removeFirst()
         }
     }
@@ -146,12 +149,12 @@ object DjVoice {
     private const val FADE_MS = 4000L
 
     /** What the DJ does before this song: "open" (start of a mix), "mid", "quip" or null (nothing). */
-    private fun roleOf(level: Int, e: DjSession.Entry): String? =
+    private fun roleOf(mask: Int, e: DjSession.Entry): String? =
         when {
-            level == 0 -> null
-            e.index == 0 -> "open"
-            level >= 2 && e.index == e.mid -> "mid"
-            level == 3 && e.total >= 8 && e.index == e.total - 2 -> "quip"
+            mask == 0 -> null
+            e.index == 0 && mask and 1 != 0 -> "open"
+            mask and 2 != 0 && e.index == e.mid -> "mid"
+            mask and 4 != 0 && e.total >= 8 && e.index == e.total - 2 -> "quip"
             else -> null
         }
     private var prevTitle = ""
@@ -160,7 +163,11 @@ object DjVoice {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun level(context: Context): Int = prefs(context).getInt(KEY, 2).coerceIn(0, 3)
+    /** Summary of the talk switches: 0 off, 1 only the greeting, 2 + middle, 3 + end. */
+    fun level(context: Context): Int {
+        val m = mask(context)
+        return if (m == 0) 0 else 1 + (if (m and 2 != 0) 1 else 0) + (if (m and 4 != 0) 1 else 0)
+    }
 
     fun levelName(context: Context): String = LEVELS[level(context)]
 
@@ -192,11 +199,136 @@ object DjVoice {
         return s.replace(Regex("[ ]{2,}"), " ").trim()
     }
 
+    private var lastLink: Link? = null
+    private var appRef: Context? = null
+
+
+    /** Milliseconds left of the song that plays now (-1 when unknown). */
+    fun currentRemaining(): Long =
+        try {
+            lastLink?.remaining() ?: -1L
+        } catch (e: Exception) {
+            -1L
+        }
+
+    // ---- settings (patch 265) ----
+
+    private fun mask(context: Context): Int {
+        val p = prefs(context)
+        if (!p.contains("talk_open") && p.contains(KEY)) {
+            // The old three-step setting becomes the four switches.
+            val l = p.getInt(KEY, 2).coerceIn(0, 3)
+            return (if (l >= 1) 1 else 0) or (if (l >= 2) 2 else 0) or (if (l == 3) 4 else 0) or (if (l >= 1) 8 else 0)
+        }
+        return (if (talk(context, "open")) 1 else 0) or (if (talk(context, "mid")) 2 else 0) or
+            (if (talk(context, "end")) 4 else 0) or (if (talk(context, "react")) 8 else 0)
+    }
+
+    fun talk(context: Context, which: String): Boolean {
+        val p = prefs(context)
+        if (!p.contains("talk_" + which) && p.contains(KEY)) {
+            val l = p.getInt(KEY, 2).coerceIn(0, 3)
+            return when (which) {
+                "open", "react" -> l >= 1
+                "mid" -> l >= 2
+                else -> l == 3
+            }
+        }
+        val def =
+            when (which) {
+                "open" -> DjDefaults.TALK_OPEN
+                "mid" -> DjDefaults.TALK_MID
+                "end" -> DjDefaults.TALK_END
+                else -> DjDefaults.TALK_REACT
+            }
+        return p.getBoolean("talk_" + which, def)
+    }
+
+    fun setTalk(context: Context, which: String, v: Boolean) {
+        // The four are saved together, so the old setting is not read again.
+        val e = prefs(context).edit()
+        for (w in listOf("open", "mid", "end", "react")) e.putBoolean("talk_" + w, if (w == which) v else talk(context, w))
+        e.apply()
+    }
+
+    fun rate(context: Context): Float = prefs(context).getFloat("rate", DjDefaults.RATE)
+
+    fun setRate(context: Context, v: Float) = prefs(context).edit().putFloat("rate", v).apply()
+
+    fun pitch(context: Context): Float = prefs(context).getFloat("pitch", DjDefaults.PITCH)
+
+    fun setPitch(context: Context, v: Float) = prefs(context).edit().putFloat("pitch", v).apply()
+
+    fun gain(context: Context): Int = prefs(context).getInt("gain", DjDefaults.GAIN)
+
+    fun setGain(context: Context, v: Int) = prefs(context).edit().putInt("gain", v).apply()
+
+    fun setVoice(context: Context, name: String?) = prefs(context).edit().putString("voice_name", name).apply()
+
+    /** Back to the defaults: talk switches, voice, rate, pitch, volume, personality and name use. */
+    fun resetSettings(context: Context) {
+        prefs(context).edit()
+            .remove("talk_open").remove("talk_mid").remove("talk_end").remove("talk_react").remove(KEY)
+            .remove("voice_name").remove("rate").remove("pitch").remove("gain").remove("tone").remove("use_name")
+            .apply()
+    }
+
+    /** The voices of the language that are installed: names, friendly labels and the one in use. */
+    fun voiceChoices(app: Context, cb: (List<String>, List<String>, String?) -> Unit) {
+        withTts(app) { t ->
+            if (t == null) {
+                cb(emptyList(), emptyList(), null)
+                return@withTts
+            }
+            try {
+                val list =
+                    (t.voices ?: emptySet())
+                        .filter { it.locale.language == lang && it.features?.contains("notInstalled") != true }
+                        .sortedBy { it.name }
+                val labels =
+                    list.mapIndexed { i, v ->
+                        val q = if (v.quality >= 400) "calidad alta" else if (v.quality >= 300) "calidad buena" else "calidad normal"
+                        val where = v.locale.getDisplayCountry(Locale("es")).ifBlank { v.locale.displayName }
+                        "Voz " + (i + 1) + " · " + where + " · " + q + (if (v.isNetworkConnectionRequired) " · con internet" else "")
+                    }
+                cb(list.map { it.name }, labels, prefs(app).getString("voice_name", null) ?: t.voice?.name)
+            } catch (e: Exception) {
+                cb(emptyList(), emptyList(), null)
+            }
+        }
+    }
+
+    /** A sample line with the current settings (for the "Escuchar" button). */
+    fun speakSample(app: Context) {
+        val text = "Hola, soy tu DJ. ^Así sueno entre canciones.| ¿Qué tal?"
+        speakTest(app, DjProsody.build(app, DjPersonality.apply(app, text, "mid", false, rnd), emptyList(), rnd))
+    }
+
     // ---- the engine ----
+
+    /** Frees the voice engine when the phone is short of memory; it starts again by itself when a comment is needed. */
+    fun releaseEngine(why: String = "poca memoria") {
+        main.post {
+            if (active != null || state == 2 || waiting.isNotEmpty()) return@post
+            releaseGain()
+            try {
+                tts?.shutdown()
+            } catch (e: Exception) {
+                // Nothing to do.
+            }
+            if (tts != null) log("libero la voz del teléfono (" + why + ")")
+            tts = null
+            ready = false
+        }
+    }
 
     /** Starts the voice engine ahead of time, so the first comment does not wait for it. */
     fun warmUp(app: Context) {
+        // A silent DJ never needs the voice.
+        if (mask(app) == 0) return
         withTts(app.applicationContext) { }
+        // The voice is another app of the phone (about 100 MB) that stays alive while this one holds it: it is let go when idle.
+        main.postDelayed({ releaseEngine("sin hablar") }, 60_000L)
     }
 
     private fun withTts(app: Context, block: (TextToSpeech?) -> Unit) {
@@ -247,8 +379,8 @@ object DjVoice {
                 // The default voice stays.
             }
         }
-        t.setSpeechRate(p.getFloat("rate", 1.0f))
-        t.setPitch(p.getFloat("pitch", 1.0f))
+        t.setSpeechRate(p.getFloat("rate", DjDefaults.RATE) * DjPersonality.rateMul(app))
+        t.setPitch(p.getFloat("pitch", DjDefaults.PITCH) * DjPersonality.pitchMul(app))
         t.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -271,7 +403,7 @@ object DjVoice {
             var spokeAt = 0L
             val params = android.os.Bundle()
             releaseGain()
-            val gain = prefs(app).getInt("gain", 1500)
+            val gain = prefs(app).getInt("gain", DjDefaults.GAIN)
             if (gain > 0) {
                 try {
                     val sid = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
@@ -370,6 +502,7 @@ object DjVoice {
                 if (active === a) {
                     active = null
                     log("terminó: la canción sigue")
+                    main.postDelayed({ releaseEngine("terminó de hablar") }, 8_000L)
                     if (a.same()) {
                         a.setDuck(0f)
                         a.resume()
@@ -408,7 +541,9 @@ object DjVoice {
             val nk = link.nextKey()
             val e = if (nk == null) null else DjSession.peek(nk)
             val rem = link.remaining()
-            val will = e != null && roleOf(lastLevel, e) != null
+            // The voice comes back a little before it is needed (it takes a second to start).
+            if (tts == null && rem in 0..25_000L && e != null && (roleOf(lastLevel, e) != null || DjRequest.has(nk.orEmpty()))) appRef?.let { warmUp(it) }
+            val will = e != null && (roleOf(lastLevel, e) != null || DjRequest.has(nk.orEmpty()))
             if (will != held) {
                 held = will
                 link.holdCrossfade(will)
@@ -435,6 +570,10 @@ object DjVoice {
      */
     fun onSong(context: Context, key: String, title: String, artist: String, playing: Boolean, link: Link) {
         val app = context.applicationContext
+        lastLink = link
+        appRef = app
+
+        DjMemory.snapshot("canción nueva")
         // The last songs of a mix: the next mix is prepared (it joins the queue before this one ends).
         DjSession.peek(key)?.let { DjSession.maybeRequestMore(it) }
         // The same song reported twice in a row (the player re-announces it) must not cancel the DJ talking about it.
@@ -461,7 +600,8 @@ object DjVoice {
         prevTitle = title
         prevArtist = artist
         val level = level(context)
-        lastLevel = level
+        lastLevel = mask(context)
+
         val entry0 = DjSession.peek(key)
         // The first song of a mix may start before the player says it is playing.
         val firstOfMix = entry0 != null && entry0.mix == 1 && entry0.index == 0
@@ -491,10 +631,11 @@ object DjVoice {
             quiet()
             return
         }
-        val scheduled = roleOf(level, entry)
-        val react = scheduled == null && skipStreak >= 2 && level >= 1 && nowMs - lastReactAt > 120_000L
+        val scheduled = roleOf(mask(context), entry)
+        val react = scheduled == null && skipStreak >= 2 && mask(context) and 8 != 0 && nowMs - lastReactAt > 120_000L
         if (react) lastReactAt = nowMs
-        val role = if (react) "react" else scheduled
+        val ask = DjRequest.take(key)
+        val role = if (ask != null) "ask_" + ask else if (react) "react" else scheduled
         if (role == null) {
             log("sin comentario: nada previsto en la posición " + entry.index)
             quiet()
@@ -535,7 +676,7 @@ object DjVoice {
                 skips = skipStreak,
                 offline = !DjMix.isOnline(context),
             )
-        val res = DjProsody.build(app, DjScript.compose(ctx, rnd), listOf(DjScript.speakable(title, ""), DjScript.speakableArtist(artist, ""), DjScript.speakable(pt, ""), DjScript.speakableArtist(pa, "")), rnd)
+        val res = DjProsody.build(app, DjPersonality.apply(app, DjScript.compose(ctx, rnd), role, entry.mix <= 1, rnd), listOf(DjScript.speakable(title, ""), DjScript.speakableArtist(artist, ""), DjScript.speakable(pt, ""), DjScript.speakableArtist(pa, "")), rnd)
         // The song waits (it keeps loading) until the DJ ends.
         log("habla (" + role + "): " + res.plain)
         talkStartedAt = android.os.SystemClock.elapsedRealtime()

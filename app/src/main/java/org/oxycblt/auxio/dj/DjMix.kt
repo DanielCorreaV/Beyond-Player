@@ -144,6 +144,7 @@ object DjMix {
         offline: Boolean = false,
         deadline: Long = Long.MAX_VALUE,
         source: Int = 0,
+        anchors: List<Pick> = emptyList(),
     ): List<Pick> {
         val rnd = java.util.Random()
         val plays = DjTaste.plays(context)
@@ -153,7 +154,10 @@ object DjMix {
         val now = System.currentTimeMillis()
         // The theme: it goes on from the last mix (more as it learns) or changes (more while it explores).
         
-        val focusArtist = if (prev != null && continueTheme && prev.kind == "seed") prev.key else ""
+        val anchorKeys = anchors.filterIsInstance<Pick.Local>().map { keyOf(it.song) }.toSet()
+        val focusArtist =
+            anchors.filterIsInstance<Pick.Local>().firstOrNull()?.let { DjTaste.key(artistOf(context, it.song)) }
+                ?: (if (prev != null && continueTheme && prev.kind == "seed") prev.key else "")
         val avoidKey = if (prev != null && !continueTheme) prev.key else ""
 
         // 1. What you probably like, from the library.
@@ -164,7 +168,7 @@ object DjMix {
             else if (source == 2) library.filter { it.uri.scheme == "yt" }
             else library
         for (song in localPool) {
-            if (DjSession.peek(keyOf(song)) != null) continue
+            if (DjSession.peek(keyOf(song)) != null || keyOf(song) in anchorKeys) continue
             val artist = artistOf(context, song)
             val last = DjTaste.lastPlayed(context, keyOf(song))
             if (last != 0L && now - last < 2 * DAY) continue
@@ -232,7 +236,7 @@ object DjMix {
             disc.add(Pick.Cloud(t, why, seed))
             return true
         }
-        val seeds: List<Pick> = if (offline) emptyList() else fam.take(3)
+        val seeds: List<Pick> = if (offline) emptyList() else if (anchors.isNotEmpty()) anchors.take(2) + fam.take(1) else fam.take(3)
         val radios = ArrayList<Pair<String, List<YtTrack>>>()
         // The radios are asked all at once; one that is slow is left out after 8 seconds.
         val pool = java.util.concurrent.Executors.newFixedThreadPool(maxOf(1, seeds.size))

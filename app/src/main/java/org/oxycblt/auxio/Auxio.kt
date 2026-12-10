@@ -66,6 +66,7 @@ class Auxio : Application() {
         // YouTube songs added to the library, read by the library builder.
         YtLibrary.install(this)
         org.oxycblt.auxio.music.PlayStats.install(this)
+        org.oxycblt.auxio.dj.DjMemory.install(this)
 
 
         // Adding static shortcuts in a dynamic manner is better than declaring them
@@ -86,6 +87,12 @@ class Auxio : Application() {
                     .build()
             ),
         )
+    }
+
+    /** The system is short of memory: the DJ gives back what it can (see DjMemory). */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        org.oxycblt.auxio.dj.DjMemory.trim(level)
     }
 
     companion object {

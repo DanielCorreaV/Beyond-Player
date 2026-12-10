@@ -46,6 +46,28 @@ object DjScript {
     )
 
 
+    private val ASK_NOW = listOf(
+        "^¡Marchando!| {title},| de {artist}.",
+        "A tus órdenes.| Dejo lo que traía| y voy con {title}.",
+        "Entendido.| {artist}| va ya mismo.",
+        "~Buen pedido.| {title}.",
+        "Cambio de planes,| tú mandas.| {title},| de {artist}.",
+    )
+
+    private val ASK_NEXT = listOf(
+        "Anotado.| Terminó la anterior,| ahora sí:| {title},| de {artist}.",
+        "~Lo pediste| y aquí está.| {title}.",
+        "Pedido recibido.| Ahora suena {artist}.",
+        "^¡Ahora tu canción!| {title}.",
+    )
+
+    private val ASK_ADJUST = listOf(
+        "Y lo que sigue lo armo alrededor de esto.",
+        "El mix ahora va de {theme}.",
+        "Ajusto lo que viene a ese ambiente.",
+        "A partir de aquí, el mix gira hacia ahí.",
+    )
+
     private val OPEN = listOf(
         "Y ahora...| prepárate:| {title}.",
         "¡Mira lo que viene!| {title},| de {artist}.",
@@ -639,7 +661,13 @@ object DjScript {
                 }
                 parts.add(pick("O", OPEN, rnd, vars))
             }
+            "ask_now", "ask_next" -> {
+                // You asked for this song: a reaction, and the mix goes where it points.
+                parts.add(if (c.role == "ask_now") pick("AN", ASK_NOW, rnd, vars, "*") else pick("AX", ASK_NEXT, rnd, vars, "~"))
+                if (c.themeLabel.isNotBlank() && rnd.nextDouble() < 0.7) parts.add(pick("AJ", ASK_ADJUST, rnd, vars, "~"))
+            }
             "react" -> {
+
                 // The person skipped songs one after another: a comment about it, then the song.
                 val l = if (c.skips >= 4) REACT4 else if (c.skips == 3) REACT3 else REACT2
                 parts.add(pick("XSreact" + c.skips.coerceAtMost(4), l, rnd, vars, "*"))

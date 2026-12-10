@@ -108,6 +108,7 @@ class SongMenuDialogFragment : MenuDialogFragment<Menu.ForSong>() {
                 requireContext().showToast(R.string.lng_queue_added)
             }
             R.id.action_playlist_add -> musicModel.addToPlaylist(menu.song)
+            org.oxycblt.auxio.dj.DjMix.MENU_ID -> org.oxycblt.auxio.dj.DjRequest.choose(requireActivity(), menu.song)
             R.id.action_artist_details -> {
                 if (menu.song.uri.scheme == "yt") {
                     openYtArtist(menu.song)

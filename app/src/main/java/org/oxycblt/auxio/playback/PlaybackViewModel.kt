@@ -127,6 +127,9 @@ constructor(
         playbackSettings.registerListener(this)
     }
 
+    /** Removes every song after the one that plays (the DJ rebuilds the rest of the queue). */
+    fun clearUpcoming() = playbackManager.clearUpcoming()
+
     override fun onCleared() {
         playbackManager.removeListener(this)
         playbackSettings.unregisterListener(this)
